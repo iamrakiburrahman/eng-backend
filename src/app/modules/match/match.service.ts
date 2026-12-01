@@ -1566,11 +1566,35 @@ const updateMatchToDB = async (id: string, payload: any) => {
     payload.venueCategory = null;
   }
   
-  const subVal = payload.subVenue || payload.pitch;
-  if (subVal && mongoose.Types.ObjectId.isValid(subVal)) {
-    payload.venueSubCategory = subVal;
-  } else if (subVal === "" || subVal === undefined) {
-    payload.venueSubCategory = null;
+  const hasSubVenueInput = payload.subVenue !== undefined || payload.pitch !== undefined;
+  if (hasSubVenueInput) {
+    const subVal = payload.subVenue ?? payload.pitch;
+    if (subVal && mongoose.Types.ObjectId.isValid(subVal)) {
+      payload.venueSubCategory = subVal;
+      const targetVenueId = payload.venueCategory || match.venueCategory;
+      if (targetVenueId && payload.venueName === undefined) {
+        const categoryDoc = await VenueCategory.findById(targetVenueId);
+        if (categoryDoc) {
+          const subCategoryObj = categoryDoc.subCategories?.find(
+            (s: any) =>
+              s._id?.toString() === subVal.toString() ||
+              s.id?.toString() === subVal.toString()
+          );
+          if (subCategoryObj) {
+            payload.venueName = `${categoryDoc.name}, ${subCategoryObj.name}`;
+          }
+        }
+      }
+    } else if (subVal === "" || subVal === null) {
+      payload.venueSubCategory = null;
+      const targetVenueId = payload.venueCategory || match.venueCategory;
+      if (targetVenueId && payload.venueName === undefined) {
+        const categoryDoc = await VenueCategory.findById(targetVenueId);
+        if (categoryDoc) {
+          payload.venueName = categoryDoc.name;
+        }
+      }
+    }
   }
 
   const updatedMatch = await Match.findByIdAndUpdate(id, payload, {

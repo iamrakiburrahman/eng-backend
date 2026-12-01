@@ -495,6 +495,51 @@ const deleteUserFromDB = async (id: string) => {
   return await User.findByIdAndDelete(id);
 };
 
+// BULK DELETE USERS (Selected IDs or All matching Incomplete/Rejected Accounts)
+const bulkDeleteUsersFromDB = async (
+  payload: {
+    ids?: string[];
+    deleteAllIncomplete?: boolean;
+    status?: string;
+    searchTerm?: string;
+  },
+  callerId?: string
+) => {
+  const safeExclusions: any = {
+    role: { $nin: [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN] },
+    ...(callerId ? { _id: { $ne: callerId } } : {}),
+  };
+
+  if (payload.deleteAllIncomplete) {
+    const andConditions = await buildIncompleteUsersConditions({
+      status: payload.status,
+      searchTerm: payload.searchTerm,
+    });
+    andConditions.push(safeExclusions);
+
+    const result = await User.deleteMany({ $and: andConditions });
+    return { deletedCount: result.deletedCount || 0 };
+  }
+
+  const ids = Array.isArray(payload.ids)
+    ? payload.ids.filter((id) => typeof id === "string" && id.trim().length > 0)
+    : [];
+
+  if (ids.length === 0) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "Please select at least one user to delete."
+    );
+  }
+
+  const result = await User.deleteMany({
+    _id: { $in: ids, ...(callerId ? { $ne: callerId } : {}) },
+    role: { $nin: [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN] },
+  });
+
+  return { deletedCount: result.deletedCount || 0 };
+};
+
 const getAllRefereesFromDB = async () => {
   const result = await User.find({
     role: { $in: [USER_ROLES.REFEREE] },
@@ -710,21 +755,8 @@ const updateUserProfileByAdminToDB = async (userId: string, payload: any) => {
 };
 
 // GET INCOMPLETE / UNVERIFIED / ABANDONED USERS (FOR ADMIN REMOVAL)
-const getIncompleteUsersFromDB = async (query: Record<string, any>) => {
-  const queryObj = { ...query };
-  const {
-    page = 1,
-    limit = 10,
-    pageNumber,
-    userPage,
-    searchTerm,
-    searchValue,
-    search,
-  } = queryObj;
-
-  const pageNum = Number(pageNumber || userPage || page) || 1;
-  const limitNum = Number(limit) || 10;
-  const skip = (pageNum - 1) * limitNum;
+const buildIncompleteUsersConditions = async (query: Record<string, any>) => {
+  const { searchTerm, searchValue, search } = query;
 
   // Active subscription user IDs
   const activeSubUserIds = await Subscription.find({
@@ -736,11 +768,6 @@ const getIncompleteUsersFromDB = async (query: Record<string, any>) => {
     parentId: { $exists: true, $ne: null },
   }).distinct("parentId");
 
-  // Incomplete / Broken / Abandoned / Rejected user conditions:
-  // 1) status: "REJECTED" (Profile rejected by Admin)
-  // 2) verified: false (Email OTP unverified)
-  // 3) Parent/User with email, no parentId, not in parentIdsWithChildren, no active sub, no child players
-  // 4) Manager or Referee with missing DOB or missing documents
   const incompleteConditions = [
     { status: { $in: ["REJECTED", "rejected"] } },
     { rejectionReason: { $exists: true, $nin: [null, ""] } },
@@ -820,6 +847,24 @@ const getIncompleteUsersFromDB = async (query: Record<string, any>) => {
       ],
     });
   }
+
+  return andConditions;
+};
+
+const getIncompleteUsersFromDB = async (query: Record<string, any>) => {
+  const queryObj = { ...query };
+  const {
+    page = 1,
+    limit = 10,
+    pageNumber,
+    userPage,
+  } = queryObj;
+
+  const pageNum = Number(pageNumber || userPage || page) || 1;
+  const limitNum = Number(limit) || 10;
+  const skip = (pageNum - 1) * limitNum;
+
+  const andConditions = await buildIncompleteUsersConditions(queryObj);
 
   const finalFilter = { $and: andConditions };
 
@@ -1032,6 +1077,7 @@ export const UserManagementService = {
   updateJerseyNumberToDB,
   toggleVerifiedToDB,
   deleteUserFromDB,
+  bulkDeleteUsersFromDB,
   getAllRefereesFromDB,
   getAllManagersFromDB,
   getUserAnalyticsFromDB,

@@ -98,6 +98,19 @@ router.patch(
   UserManagementController.updateUserProfileByAdmin
 );
 
+// BULK DELETE USERS
+router.delete(
+  "/bulk-delete",
+  auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  UserManagementController.bulkDeleteUsers
+);
+
+router.post(
+  "/bulk-delete",
+  auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  UserManagementController.bulkDeleteUsers
+);
+
 // DELETE USER
 router.delete(
   "/:id",

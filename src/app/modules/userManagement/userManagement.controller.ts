@@ -47,6 +47,22 @@ const deleteUser = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// BULK DELETE USERS
+const bulkDeleteUsers = catchAsync(async (req: Request, res: Response) => {
+  const callerId = (req.user as any)?._id || (req.user as any)?.id;
+  const result = await UserManagementService.bulkDeleteUsersFromDB(
+    req.body || {},
+    callerId
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: `${result.deletedCount} user(s) deleted successfully`,
+    data: result,
+  });
+});
+
 const getAllReferees = catchAsync(async (req: Request, res: Response) => {
   const result = await UserManagementService.getAllRefereesFromDB();
 
@@ -273,6 +289,7 @@ export const UserManagementController = {
   updateJerseyNumber,
   toggleVerified,
   deleteUser,
+  bulkDeleteUsers,
   getAllReferees,
   getAllManagers,
   getUserAnalytics,
