@@ -64,3 +64,16 @@ export const trackingLimiter = rateLimit({
     message: 'Too many tracking requests, please slow down.',
   },
 });
+
+// Search API limiter: max 60 requests per minute per IP
+export const searchLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    statusCode: 429,
+    message: 'Too many search requests, please slow down and try again in a moment.',
+  },
+});

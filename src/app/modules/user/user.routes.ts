@@ -126,6 +126,19 @@ router.patch(
   UserController.approveOrRejectUser,
 );
 
+// TOGGLE SEARCH VISIBILITY (Self, Parent for child, or Admin)
+router.patch(
+  "/search-visibility",
+  auth(...ROLE_GROUPS.All),
+  UserController.updateSearchVisibility,
+);
+
+router.patch(
+  "/search-visibility/:playerId",
+  auth(...ROLE_GROUPS.All),
+  UserController.updateSearchVisibility,
+);
+
 // TOGGLE BLUE TICK VERIFICATION FOR USER (Admin / Super Admin only)
 // PATCH /api/v1/user/:userId/blue-tick
 // Body: { "blueTick": true }  OR  { "blueTick": false }

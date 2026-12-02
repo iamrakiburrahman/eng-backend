@@ -25,4 +25,6 @@ teamSchema.pre('save', async function (this: any) {
   }
 });
 
+teamSchema.index({ teamName: 1, shortName: 1 });
+
 export const Team = model('Team', teamSchema);

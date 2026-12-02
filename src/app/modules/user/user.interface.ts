@@ -73,6 +73,9 @@ export type IUser = {
     permissions?: string[];
     isLiveTransferListed?: boolean;
     liveTransferListingId?: Types.ObjectId;
+    starLevel?: number;
+    pendingLevelReveal?: boolean;
+    isSearchable?: boolean;
 }
 
 export type UserModal = {

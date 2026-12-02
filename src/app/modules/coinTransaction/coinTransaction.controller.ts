@@ -21,6 +21,27 @@ const getMyCoinHistory = catchAsync(async (req, res) => {
   });
 });
 
+const getMyCoinHistorySummary = catchAsync(async (req, res) => {
+  const loggedInUserId = (req.user as any)?._id || (req.user as any)?.id;
+  const targetUserId = (req.query.playerId as string) || loggedInUserId;
+  const result = await CoinTransactionService.getMyCoinHistorySummaryFromDB(
+    targetUserId,
+    req.query
+  );
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: "Coin history summary retrieved successfully",
+    data: {
+      summary: result.summary,
+      groupedFeed: result.groupedFeed,
+      transactions: result.transactions,
+    },
+    pagination: result.pagination,
+  });
+});
+
 const getPlayerCoinHistoryForAdmin = catchAsync(async (req, res) => {
   const playerId = req.params.playerId as string;
   const result = await CoinTransactionService.getPlayerCoinHistoryForAdminFromDB(
@@ -56,6 +77,7 @@ const adminAdjustCoins = catchAsync(async (req, res) => {
 
 export const CoinTransactionController = {
   getMyCoinHistory,
+  getMyCoinHistorySummary,
   getPlayerCoinHistoryForAdmin,
   adminAdjustCoins,
 };

@@ -1,5 +1,6 @@
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../../../errors/ApiErrors";
+import { User } from "../user/user.model";
 import {
   IStarLevelRange,
   IStarRatingConfig,
@@ -7,11 +8,19 @@ import {
 } from "./starRating.interface";
 import { StarRatingConfig } from "./starRating.model";
 
-const DEFAULT_STAR_THRESHOLDS: IStarRatingConfig = {
+export const DEFAULT_STAR_THRESHOLDS: IStarRatingConfig = {
   twoStarMin: 500000,
   threeStarMin: 1500000,
   fourStarMin: 2000000,
   fiveStarMin: 3000000,
+};
+
+export const STAR_LEVEL_NAMES: Record<number, string> = {
+  1: "Bronze",
+  2: "Silver",
+  3: "Gold",
+  4: "Diamond",
+  5: "ENG Legend",
 };
 
 const formatNum = (val: number): string => val.toLocaleString("en-US");
@@ -67,6 +76,81 @@ export const calculatePlayerStar = (
   if (safeCoins >= config.threeStarMin) return 3;
   if (safeCoins >= config.twoStarMin) return 2;
   return 1;
+};
+
+export const getStarProgressInfo = (
+  coins: number,
+  config: IStarRatingConfig = DEFAULT_STAR_THRESHOLDS
+) => {
+  const safeCoins = Math.max(0, Number(coins) || 0);
+  const starLevel = calculatePlayerStar(safeCoins, config);
+  const starName = STAR_LEVEL_NAMES[starLevel] || "Bronze";
+
+  const thresholds = [
+    0,
+    config.twoStarMin,
+    config.threeStarMin,
+    config.fourStarMin,
+    config.fiveStarMin,
+  ];
+  const currentFloor = thresholds[starLevel - 1] ?? 0;
+  const nextStarTarget = starLevel < 5 ? thresholds[starLevel] : null;
+  const toNextStar =
+    nextStarTarget !== null ? Math.max(0, nextStarTarget - safeCoins) : 0;
+
+  let progressPercent = 100;
+  if (nextStarTarget !== null && nextStarTarget > currentFloor) {
+    progressPercent = Math.min(
+      100,
+      Math.max(
+        0,
+        Math.round(
+          ((safeCoins - currentFloor) / (nextStarTarget - currentFloor)) * 100
+        )
+      )
+    );
+  }
+
+  return {
+    starLevel,
+    starName,
+    currentCoins: safeCoins,
+    nextStarTarget,
+    toNextStar,
+    progressPercent,
+  };
+};
+
+const acknowledgeLevelRevealToDB = async (
+  callerId: string,
+  targetPlayerId?: string
+) => {
+  const targetId = targetPlayerId || callerId;
+  const user = await User.findById(targetId);
+  if (!user) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "User not found");
+  }
+
+  // If parent is clearing reveal for child, verify ownership
+  if (
+    targetPlayerId &&
+    targetPlayerId.toString() !== callerId.toString() &&
+    user.parentId?.toString() !== callerId.toString()
+  ) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      "You are not authorized to acknowledge level reveal for this player"
+    );
+  }
+
+  user.pendingLevelReveal = false;
+  await user.save();
+
+  return {
+    playerId: user._id,
+    starLevel: user.starLevel || 1,
+    pendingLevelReveal: false,
+  };
 };
 
 const formatConfigResponse = (doc: any): IStarRatingResponse => {
@@ -136,6 +220,8 @@ const updateStarRatingConfigToDB = async (
 export const StarRatingService = {
   getStarRatingConfigFromDB,
   updateStarRatingConfigToDB,
+  acknowledgeLevelRevealToDB,
   buildStarLevels,
   calculatePlayerStar,
+  getStarProgressInfo,
 };

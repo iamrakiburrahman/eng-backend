@@ -213,6 +213,20 @@ const userSchema = new Schema<IUser, UserModal>(
       ref: 'LiveTransferMarket',
       default: null,
     },
+    starLevel: {
+      type: Number,
+      default: 1,
+      min: 1,
+      max: 5,
+    },
+    pendingLevelReveal: {
+      type: Boolean,
+      default: false,
+    },
+    isSearchable: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     timestamps: true,
@@ -221,6 +235,8 @@ const userSchema = new Schema<IUser, UserModal>(
 
 userSchema.index({ parentId: 1, role: 1 });
 userSchema.index({ status: 1 });
+userSchema.index({ firstName: 1, lastName: 1, userName: 1 });
+userSchema.index({ role: 1, status: 1, isSearchable: 1 });
 
 //
 // STATIC METHODS

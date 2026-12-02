@@ -12,6 +12,13 @@ router.get(
   CoinTransactionController.getMyCoinHistory
 );
 
+// USER: Redesigned Points History summary (monthly breakdown + date/match grouped feed)
+router.get(
+  "/my-history/summary",
+  auth(...ROLE_GROUPS.All),
+  CoinTransactionController.getMyCoinHistorySummary
+);
+
 // View player's coin history (Parent, Player, Manager, Admin)
 router.get(
   "/history/:playerId",

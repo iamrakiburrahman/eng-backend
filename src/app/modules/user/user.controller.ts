@@ -560,6 +560,36 @@ const toggleBlueTickUser = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// TOGGLE SEARCH VISIBILITY
+const updateSearchVisibility = catchAsync(async (req: Request, res: Response) => {
+  const caller = req.user as any;
+  const callerId = (caller?._id || caller?.id)?.toString();
+  const rawParam = req.params.playerId;
+  const targetUserId = (Array.isArray(rawParam) ? rawParam[0] : rawParam) || callerId;
+  const { isSearchable } = req.body;
+
+  if (typeof isSearchable !== "boolean") {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "isSearchable must be a boolean (true or false)"
+    );
+  }
+
+  const result = await UserService.updateSearchVisibilityToDB(
+    callerId,
+    caller?.role,
+    targetUserId,
+    isSearchable
+  );
+
+  return sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: `Search visibility updated to ${isSearchable}`,
+    data: result,
+  });
+});
+
 export const UserController = { 
     createUser, 
     createAdmin, 
@@ -576,5 +606,6 @@ export const UserController = {
     updateUserCoinOrMarketValue,
     approveOrRejectUser,
     toggleBlueTickUser,
+    updateSearchVisibility,
     updateChieldInfo,
 };

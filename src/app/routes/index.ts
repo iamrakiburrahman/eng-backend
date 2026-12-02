@@ -57,6 +57,7 @@ import { BookAScoutRoutes } from "../modules/bookAScout/bookAScout.route";
 import { LiveTransferMarketRoutes } from "../modules/liveTransferMarket/liveTransferMarket.route";
 import { BannerRoutes } from "../modules/banner/banner.routes";
 import { StarRatingRoutes } from "../modules/starRating/starRating.route";
+import { SearchRoutes } from "../modules/search/search.route";
 
 const router = express.Router();
 
@@ -132,6 +133,7 @@ const apiRoutes = [
     { path: "/section-banner", route: BannerRoutes },
     { path: "/star-rating", route: StarRatingRoutes },
     { path: "/star-ratings", route: StarRatingRoutes },
+    { path: "/search", route: SearchRoutes },
 ]
 
 apiRoutes.forEach(route => router.use(route.path, route.route));

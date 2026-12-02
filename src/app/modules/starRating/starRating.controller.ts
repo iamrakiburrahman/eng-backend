@@ -27,7 +27,26 @@ const updateStarRatingConfig = catchAsync(async (req: Request, res: Response) =>
   });
 });
 
+const acknowledgeLevelReveal = catchAsync(
+  async (req: Request, res: Response) => {
+    const callerId = (req.user as any)?._id || (req.user as any)?.id;
+    const targetPlayerId = req.body?.playerId as string | undefined;
+    const result = await StarRatingService.acknowledgeLevelRevealToDB(
+      callerId,
+      targetPlayerId
+    );
+
+    sendResponse(res, {
+      success: true,
+      statusCode: StatusCodes.OK,
+      message: "Level reveal acknowledged successfully",
+      data: result,
+    });
+  }
+);
+
 export const StarRatingController = {
   getStarRatingConfig,
   updateStarRatingConfig,
+  acknowledgeLevelReveal,
 };

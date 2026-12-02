@@ -2,6 +2,11 @@ import { Types, ClientSession } from "mongoose";
 import { User } from "../app/modules/user/user.model";
 import { PlayerEconomy } from "../app/modules/coinAndBudget/playerEconomySchema.model";
 import { CoinTransaction } from "../app/modules/coinTransaction/coinTransaction.model";
+import { StarRatingConfig } from "../app/modules/starRating/starRating.model";
+import {
+  calculatePlayerStar,
+  DEFAULT_STAR_THRESHOLDS,
+} from "../app/modules/starRating/starRating.service";
 import {
   COIN_TRANSACTION_CATEGORY,
   ICoinTransaction,
@@ -87,7 +92,18 @@ export const recordCoinTransaction = async (
   const balanceBefore = Number(user.engCoine) || 0;
   const balanceAfter = Math.max(0, balanceBefore + signedAmount);
 
+  const starConfigDoc = await StarRatingConfig.findOne()
+    .session(session || null)
+    .lean();
+  const thresholds = starConfigDoc || DEFAULT_STAR_THRESHOLDS;
+  const previousStar = user.starLevel || calculatePlayerStar(balanceBefore, thresholds);
+  const newStar = calculatePlayerStar(balanceAfter, thresholds);
+
   user.engCoine = balanceAfter;
+  user.starLevel = newStar;
+  if (newStar > previousStar) {
+    user.pendingLevelReveal = true;
+  }
 
   if (syncMarketValue) {
     const pe = await PlayerEconomy.findOne().session(session || null);

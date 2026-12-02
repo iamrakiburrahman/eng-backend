@@ -20,6 +20,11 @@ import { COIN_TRANSACTION_CATEGORY } from "../coinTransaction/coinTransaction.in
 import { carryForwardPlayerStats } from "../../../helpers/playerTransferStatsHelper";
 import { LiveTransferMarket } from "../liveTransferMarket/liveTransferMarket.model";
 import pick, { USER_SELF_EDITABLE_FIELDS } from "../../../shared/pick";
+import { StarRatingConfig } from "../starRating/starRating.model";
+import {
+  DEFAULT_STAR_THRESHOLDS,
+  getStarProgressInfo,
+} from "../starRating/starRating.service";
 
 const ALLOWED_PUBLIC_SIGNUP_ROLES: USER_ROLES[] = [
   USER_ROLES.PLAYER,
@@ -253,6 +258,15 @@ const getUserProfileFromDB = async (user: JwtPayload) => {
     rewardPoints: isExistUser.rewardPoint || 0,
     walletBalance: isExistUser.engCoine || 0,
     marketValue: isPremium ? (isExistUser.marketValue || 0) : null,
+    starLevel: (() => {
+      return isExistUser.starLevel || 1;
+    })(),
+    pendingLevelReveal: Boolean(isExistUser.pendingLevelReveal),
+    isSearchable: isExistUser.isSearchable !== false,
+    starProgress: await (async () => {
+      const cfg = await StarRatingConfig.findOne().lean();
+      return getStarProgressInfo(isExistUser.engCoine || 0, cfg || DEFAULT_STAR_THRESHOLDS);
+    })(),
     isPremium,
     isSubscribed: Boolean(subscription || isExistUser.isSubscribed),
     hasAccess: Boolean(subscription || isExistUser.hasAccess),
@@ -919,6 +933,39 @@ const toggleBlueTickUser = async (userId: string, blueTick: boolean) => {
   return updated;
 };
 
+// TOGGLE SEARCH VISIBILITY (Parent for child, Self, or Admin)
+const updateSearchVisibilityToDB = async (
+  callerId: string,
+  callerRole: string,
+  targetUserId: string,
+  isSearchable: boolean
+) => {
+  const user = await User.findById(targetUserId);
+  if (!user) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "User not found");
+  }
+
+  const isAdmin =
+    callerRole === USER_ROLES.ADMIN || callerRole === USER_ROLES.SUPER_ADMIN;
+  const isSelf = targetUserId.toString() === callerId.toString();
+  const isParent = user.parentId?.toString() === callerId.toString();
+
+  if (!isAdmin && !isSelf && !isParent) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      "You are not authorized to update search visibility for this player"
+    );
+  }
+
+  user.isSearchable = isSearchable;
+  await user.save();
+
+  return {
+    playerId: user._id,
+    isSearchable: user.isSearchable,
+  };
+};
+
 export const UserService = {
   createUserToDB,
   getUserProfileFromDB,
@@ -935,5 +982,6 @@ export const UserService = {
   updateUserCoinOrMarketValue,
   approveOrRejectUser,
   toggleBlueTickUser,
+  updateSearchVisibilityToDB,
   updateChieldInfoToDB,
 };

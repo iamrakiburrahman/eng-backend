@@ -5,6 +5,11 @@ import { COIN_TRANSACTION_CATEGORY } from "./coinTransaction.interface";
 import { recordCoinTransaction } from "../../../helpers/coinLedgerHelper";
 import ApiError from "../../../errors/ApiErrors";
 import { StatusCodes } from "http-status-codes";
+import { StarRatingConfig } from "../starRating/starRating.model";
+import {
+  DEFAULT_STAR_THRESHOLDS,
+  getStarProgressInfo,
+} from "../starRating/starRating.service";
 
 const getMyCoinHistoryFromDB = async (
   userId: string,
@@ -176,8 +181,186 @@ const adminAdjustCoinsInDB = async (
   return result;
 };
 
+const mapCategoryToBucket = (category: string): string => {
+  switch (category) {
+    case COIN_TRANSACTION_CATEGORY.CLEAN_SHEET:
+      return "cleanSheets";
+    case COIN_TRANSACTION_CATEGORY.MATCH_RATING:
+      return "matchRating";
+    case COIN_TRANSACTION_CATEGORY.ATTEND_MATCH:
+    case COIN_TRANSACTION_CATEGORY.PLAYING_MATCH:
+    case COIN_TRANSACTION_CATEGORY.WIN_MATCH:
+    case COIN_TRANSACTION_CATEGORY.DRAW_MATCH:
+      return "appearances";
+    case COIN_TRANSACTION_CATEGORY.GOAL:
+      return "goals";
+    case COIN_TRANSACTION_CATEGORY.ASSIST:
+      return "assists";
+    case COIN_TRANSACTION_CATEGORY.TOURNAMENT_PRIZE:
+    case COIN_TRANSACTION_CATEGORY.ADMIN_ADJUSTMENT:
+    case COIN_TRANSACTION_CATEGORY.PLAYER_OF_THE_DAY:
+    case COIN_TRANSACTION_CATEGORY.SUBSCRIPTION_BONUS:
+    case COIN_TRANSACTION_CATEGORY.COFFEE_REWARD:
+    case COIN_TRANSACTION_CATEGORY.SCORE_PREDICTION_REWARD:
+    case COIN_TRANSACTION_CATEGORY.QUIZ_REWARD:
+      return "awards";
+    default:
+      return "other";
+  }
+};
+
+const getMyCoinHistorySummaryFromDB = async (
+  userId: string,
+  query: Record<string, any>
+) => {
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+  const [historyResult, userDoc, starCfg, monthTransactions] = await Promise.all([
+    getMyCoinHistoryFromDB(userId, query),
+    User.findById(userId)
+      .select("engCoine starLevel selectTeam")
+      .populate("selectTeam", "teamName shortName")
+      .lean(),
+    StarRatingConfig.findOne().lean(),
+    CoinTransaction.find({
+      user: new mongoose.Types.ObjectId(userId),
+      type: "CREDIT",
+      createdAt: { $gte: monthStart },
+    })
+      .select("amount category")
+      .lean(),
+  ]);
+
+  const balance = Number(userDoc?.engCoine) || 0;
+  const starProgress = getStarProgressInfo(
+    balance,
+    starCfg || DEFAULT_STAR_THRESHOLDS
+  );
+
+  const monthlyBreakdown: Record<string, number> = {
+    awards: 0,
+    cleanSheets: 0,
+    matchRating: 0,
+    appearances: 0,
+    goals: 0,
+    assists: 0,
+    other: 0,
+  };
+
+  let earnedThisMonth = 0;
+  for (const tx of monthTransactions) {
+    const amt = Number(tx.amount) || 0;
+    earnedThisMonth += amt;
+    const bucket = mapCategoryToBucket(String(tx.category || ""));
+    monthlyBreakdown[bucket] = (monthlyBreakdown[bucket] || 0) + amt;
+  }
+
+  // Group paginated items by dateKey (YYYY-MM-DD), then by matchId
+  const dateMap = new Map<
+    string,
+    {
+      dateKey: string;
+      dayTotal: number;
+      cardsMap: Map<string, any>;
+    }
+  >();
+
+  const userTeamName =
+    (userDoc?.selectTeam as any)?.teamName ||
+    (userDoc?.selectTeam as any)?.shortName ||
+    null;
+
+  for (const tx of historyResult.data) {
+    const createdAt = tx.createdAt ? new Date(tx.createdAt) : new Date();
+    const dateKey = createdAt.toISOString().slice(0, 10);
+    const signedAmt = tx.type === "DEBIT" ? -Math.abs(tx.amount) : Math.abs(tx.amount);
+
+    if (!dateMap.has(dateKey)) {
+      dateMap.set(dateKey, {
+        dateKey,
+        dayTotal: 0,
+        cardsMap: new Map(),
+      });
+    }
+    const dayBucket = dateMap.get(dateKey)!;
+    dayBucket.dayTotal += signedAmt;
+
+    const matchObj = tx.match && typeof tx.match === "object" ? tx.match : null;
+    const matchId = matchObj?._id ? String(matchObj._id) : null;
+    const matchDateKey = matchObj?.matchDate
+      ? new Date(matchObj.matchDate).toISOString().slice(0, 10)
+      : null;
+
+    const isDelayedRating =
+      tx.category === COIN_TRANSACTION_CATEGORY.MATCH_RATING &&
+      matchDateKey &&
+      matchDateKey !== dateKey;
+
+    const cardKey =
+      matchId && !isDelayedRating ? `match:${matchId}` : `tx:${String(tx._id)}`;
+
+    if (!dayBucket.cardsMap.has(cardKey)) {
+      dayBucket.cardsMap.set(cardKey, {
+        cardId: cardKey,
+        cardType: isDelayedRating
+          ? "rating"
+          : matchId
+            ? "match"
+            : tx.type === "DEBIT"
+              ? "deduction"
+              : "award",
+        matchId,
+        matchDate: matchObj?.matchDate || null,
+        opponentTeam: tx.opponentTeam || null,
+        fixture: tx.fixture || null,
+        teamName: userTeamName,
+        title: tx.title,
+        totalAmount: 0,
+        balanceAfter: tx.balanceAfter,
+        createdAt: tx.createdAt,
+        items: [],
+      });
+    }
+
+    const card = dayBucket.cardsMap.get(cardKey)!;
+    card.totalAmount += signedAmt;
+    card.items.push({
+      _id: tx._id,
+      type: tx.type,
+      amount: tx.amount,
+      signedAmount: signedAmt,
+      balanceAfter: tx.balanceAfter,
+      category: tx.category,
+      bucket: mapCategoryToBucket(String(tx.category || "")),
+      title: tx.title,
+      description: tx.description,
+      createdAt: tx.createdAt,
+    });
+  }
+
+  const groupedFeed = Array.from(dateMap.values()).map((day) => ({
+    dateKey: day.dateKey,
+    dayTotal: day.dayTotal,
+    cards: Array.from(day.cardsMap.values()),
+  }));
+
+  return {
+    summary: {
+      balance,
+      ...starProgress,
+      earnedThisMonth,
+      monthlyBreakdown,
+    },
+    groupedFeed,
+    transactions: historyResult.data,
+    pagination: historyResult.meta,
+  };
+};
+
 export const CoinTransactionService = {
   getMyCoinHistoryFromDB,
+  getMyCoinHistorySummaryFromDB,
   getPlayerCoinHistoryForAdminFromDB,
   adminAdjustCoinsInDB,
 };
