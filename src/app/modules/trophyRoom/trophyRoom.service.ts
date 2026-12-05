@@ -8,6 +8,8 @@ import { User } from "../user/user.model";
 import { Event } from "../event/event.module";
 import { Tournament } from "../tournament/tournament.model";
 import { League } from "../league/league.model";
+import { PointTable } from "../poientTable/poientTable.model";
+import { PlayerStats } from "../playerStats/playerStats.model";
 import { recordCoinTransaction } from "../../../helpers/coinLedgerHelper";
 import { COIN_TRANSACTION_CATEGORY } from "../coinTransaction/coinTransaction.interface";
 import { sendNotification } from "../../../helpers/notificationsHelper";
@@ -631,6 +633,107 @@ const getPlayerTrophyRoom = async (playerId: string) => {
   };
 };
 
+// ─── 8. Auto-Award League Trophies (League Champions, Golden Boot, Golden Glove) ─
+const autoAwardLeagueTrophies = async (
+  adminId: string,
+  leagueId: string
+) => {
+  if (!Types.ObjectId.isValid(leagueId)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid leagueId");
+  }
+
+  const league = await League.findById(leagueId).lean();
+  if (!league) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "League not found");
+  }
+
+  const results: Record<string, any> = {
+    leagueChampions: null,
+    goldenBoot: null,
+    goldenGlove: null,
+  };
+
+  // 1. League Champions (top team in PointTable)
+  const topRow = await PointTable.findOne({ league: leagueId })
+    .sort({ points: -1, goalDifference: -1, goalsFor: -1 })
+    .lean();
+
+  if (topRow?.team) {
+    const championPlayers = await User.find({
+      selectTeam: topRow.team,
+      status: "APPROVED",
+    })
+      .select("_id")
+      .lean();
+
+    if (championPlayers.length > 0) {
+      results.leagueChampions = await adminAwardTrophy(adminId, {
+        eventId: leagueId,
+        eventModel: "League",
+        trophyKey: "league",
+        playerIds: championPlayers.map((p) => String(p._id)),
+        source: "stats",
+      });
+    }
+  }
+
+  // 2. Golden Boot (top goal scorer(s) in PlayerStats)
+  const topScorer = await PlayerStats.findOne({
+    league: leagueId,
+    goals: { $gt: 0 },
+  })
+    .sort({ goals: -1 })
+    .lean();
+
+  if (topScorer) {
+    const bootWinners = await PlayerStats.find({
+      league: leagueId,
+      goals: topScorer.goals,
+    })
+      .select("player")
+      .lean();
+
+    if (bootWinners.length > 0) {
+      results.goldenBoot = await adminAwardTrophy(adminId, {
+        eventId: leagueId,
+        eventModel: "League",
+        trophyKey: "boot",
+        playerIds: bootWinners.map((w) => String(w.player)),
+        source: "stats",
+      });
+    }
+  }
+
+  // 3. Golden Glove (top clean sheets in PlayerStats)
+  const topKeeper = await PlayerStats.findOne({
+    league: leagueId,
+    cleanSheets: { $gt: 0 },
+  })
+    .sort({ cleanSheets: -1 })
+    .lean();
+
+  if (topKeeper) {
+    const gloveWinners = await PlayerStats.find({
+      league: leagueId,
+      cleanSheets: topKeeper.cleanSheets,
+    })
+      .select("player")
+      .lean();
+
+    if (gloveWinners.length > 0) {
+      results.goldenGlove = await adminAwardTrophy(adminId, {
+        eventId: leagueId,
+        eventModel: "League",
+        trophyKey: "glove",
+        playerIds: gloveWinners.map((w) => String(w.player)),
+        source: "stats",
+      });
+    }
+  }
+
+  return results;
+};
+
 export const TrophyRoomService = {
   getTrophyTypes,
   generateEngPass,
@@ -638,4 +741,5 @@ export const TrophyRoomService = {
   adminAwardTrophy,
   undoTrophyAward,
   getPlayerTrophyRoom,
+  autoAwardLeagueTrophies,
 };

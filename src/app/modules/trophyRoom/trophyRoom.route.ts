@@ -53,4 +53,11 @@ router.post(
   TrophyRoomController.undoTrophyAward
 );
 
+// Admin: Auto-award League Champions, Golden Boot & Golden Glove from league stats
+router.post(
+  "/admin/auto-award-league/:leagueId",
+  auth(...ROLE_GROUPS.ADMINS),
+  TrophyRoomController.autoAwardLeagueTrophies
+);
+
 export const TrophyRoomRoutes = router;

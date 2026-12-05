@@ -1,7 +1,7 @@
 import express from 'express';
 import { MatchEvaluationController } from './refereeRating.controller';
 import auth from '../../middlewares/auth';
-import { USER_ROLES } from '../../../enums/user';
+import { USER_ROLES, ROLE_GROUPS } from '../../../enums/user';
 
 
 const router = express.Router();
@@ -15,6 +15,13 @@ router.post(
 
 // GET ALL (supports ?match=matchId)
 router.get('/', MatchEvaluationController.getAllEvaluations);
+
+// GET TEAM CONDUCT TABLE (FAIR PLAY)
+router.get(
+  '/conduct-table',
+  auth(...ROLE_GROUPS.All),
+  MatchEvaluationController.getTeamConductTable
+);
 
 // GET EVALUATION BY MATCH ID
 router.get('/match/:matchId', MatchEvaluationController.getEvaluationByMatch);

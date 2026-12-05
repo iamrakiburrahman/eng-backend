@@ -8,6 +8,9 @@ const router = express.Router();
 // GET ALL (LEADERBOARD)
 router.route('/').get(auth(false), PlayerStatsController.getAllPlayerStats);
 
+// GET REDESIGNED PLAYER STATS OVERVIEW (Season, Form, Graphs, Discipline, Opponents)
+router.route('/:playerId/overview').get(auth(...ROLE_GROUPS.All), PlayerStatsController.getPlayerStatsOverview);
+
 // GET SINGLE PLAYER STATS
 router.route('/:playerId').get(auth(false), PlayerStatsController.getSinglePlayerStats);
 

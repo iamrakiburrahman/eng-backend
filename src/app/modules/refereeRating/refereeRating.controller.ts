@@ -3,6 +3,7 @@ import { StatusCodes } from 'http-status-codes';
 import catchAsync from '../../../shared/catchAsync';
 import sendResponse from '../../../shared/sendResponse';
 import { MatchEvaluationService } from './refereeRating.service';
+import { getTeamConductTable as getTeamConductTableService } from './teamConduct.service';
 
 
 // CREATE OR UPDATE
@@ -57,9 +58,25 @@ const getSingleEvaluation = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// GET TEAM CONDUCT TABLE (FAIR PLAY)
+const getTeamConductTable = catchAsync(async (req: Request, res: Response) => {
+  const result = await getTeamConductTableService(
+    (req.user as any)?.id,
+    req.query as any
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Team conduct table retrieved successfully',
+    data: result,
+  });
+});
+
 export const MatchEvaluationController = {
   createEvaluation,
   getAllEvaluations,
   getEvaluationByMatch,
   getSingleEvaluation,
+  getTeamConductTable,
 };

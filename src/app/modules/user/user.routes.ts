@@ -102,7 +102,7 @@ router
 
 router
   .route("/player-details/:userId")
-  .get(UserController.getPlayerDetailsByUserId);
+  .get(auth(...ROLE_GROUPS.All), UserController.getPlayerDetailsByUserId);
 
 router
   .route("/player-details")

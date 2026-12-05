@@ -206,6 +206,12 @@ The server will:
 ```
 Reverses the trophy and deducts the awarded coins. Fails if more than 24 hours have passed.
 
+### Auto-Award League Trophies (Stats-Based)
+- **Method:** `POST`
+- **Endpoint:** `/api/v1/trophy-room/admin/auto-award-league/:leagueId`
+- **Auth:** Required (`ADMIN` / `SUPER_ADMIN`)
+Automatically awards `league` (League Champions from `PointTable`), `boot` (Golden Boot from `PlayerStats`), and `glove` (Golden Glove from `PlayerStats`) with `source: "stats"`.
+
 ### Player: New Trophy Reveal Handling
 Listen for notification payloads (via Socket.IO `notification` event or notifications list) where:
 ```json

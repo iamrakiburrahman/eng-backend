@@ -85,6 +85,22 @@ const undoTrophyAward = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const autoAwardLeagueTrophies = catchAsync(
+  async (req: Request, res: Response) => {
+    const result = await TrophyRoomService.autoAwardLeagueTrophies(
+      (req.user as any).id,
+      req.params.leagueId as string
+    );
+
+    sendResponse(res, {
+      success: true,
+      statusCode: StatusCodes.OK,
+      message: "League auto-awards processed successfully",
+      data: result,
+    });
+  }
+);
+
 export const TrophyRoomController = {
   getTrophyTypes,
   getMyTrophies,
@@ -92,4 +108,5 @@ export const TrophyRoomController = {
   adminVerifyPass,
   adminAwardTrophy,
   undoTrophyAward,
+  autoAwardLeagueTrophies,
 };

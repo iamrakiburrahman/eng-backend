@@ -21,6 +21,8 @@ import { carryForwardPlayerStats } from "../../../helpers/playerTransferStatsHel
 import { LiveTransferMarket } from "../liveTransferMarket/liveTransferMarket.model";
 import pick, { USER_SELF_EDITABLE_FIELDS } from "../../../shared/pick";
 import { StarRatingConfig } from "../starRating/starRating.model";
+import { Media } from "../media/media.model";
+import { TrophyRoomService } from "../trophyRoom/trophyRoom.service";
 import {
   DEFAULT_STAR_THRESHOLDS,
   getStarProgressInfo,
@@ -676,7 +678,7 @@ const getOtherClubByUserId = async (userId: string) => {
 };
 
 const getPlayerDetailsByUserId = async (userId: string) => {
-  const [result, activeSub, stats] = await Promise.all([
+  const [result, activeSub, stats, starCfg, liveStoryDoc, trophyRoom] = await Promise.all([
     User.findById(userId)
       .select("-authentication -password")
       .populate({
@@ -692,6 +694,15 @@ const getPlayerDetailsByUserId = async (userId: string) => {
       .populate("package")
       .lean(),
     getPlayerStatsSummary(userId),
+    StarRatingConfig.findOne().lean(),
+    Media.exists({
+      player: userId,
+      kind: "story",
+      status: "approved",
+      deletedAt: null,
+      expiresAt: { $gt: new Date() },
+    }),
+    TrophyRoomService.getPlayerTrophyRoom(userId).catch(() => null),
   ]);
 
   if (!result) {
@@ -723,6 +734,24 @@ const getPlayerDetailsByUserId = async (userId: string) => {
     rewardPoints: result.rewardPoint || 0,
     walletBalance: result.engCoine || 0,
     marketValue: isPremium ? (result.marketValue || 0) : null,
+    starLevel: result.starLevel || 1,
+    pendingLevelReveal: Boolean(result.pendingLevelReveal),
+    starProgress: getStarProgressInfo(
+      result.engCoine || 0,
+      starCfg || DEFAULT_STAR_THRESHOLDS
+    ),
+    hasLiveStory: Boolean(liveStoryDoc),
+    consentStories: Boolean(result.consentStories),
+    consentHighlights: Boolean(result.consentHighlights),
+    trophySummary: trophyRoom
+      ? {
+          totals: trophyRoom.totals,
+          profileTiles: trophyRoom.profileTiles,
+        }
+      : {
+          totals: { trophies: 0, titles: 0, awards: 0 },
+          profileTiles: [],
+        },
     stats: {
       goals: stats.goals,
       assists: stats.assists,
