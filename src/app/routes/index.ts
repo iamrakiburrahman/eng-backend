@@ -58,6 +58,9 @@ import { LiveTransferMarketRoutes } from "../modules/liveTransferMarket/liveTran
 import { BannerRoutes } from "../modules/banner/banner.routes";
 import { StarRatingRoutes } from "../modules/starRating/starRating.route";
 import { SearchRoutes } from "../modules/search/search.route";
+import { SafeguardingRoutes } from "../modules/safeguarding/safeguarding.route";
+import { TrophyRoomRoutes } from "../modules/trophyRoom/trophyRoom.route";
+import { MediaRoutes } from "../modules/media/media.route";
 
 const router = express.Router();
 
@@ -134,6 +137,9 @@ const apiRoutes = [
     { path: "/star-rating", route: StarRatingRoutes },
     { path: "/star-ratings", route: StarRatingRoutes },
     { path: "/search", route: SearchRoutes },
+    { path: "/safeguarding", route: SafeguardingRoutes },
+    { path: "/trophy-room", route: TrophyRoomRoutes },
+    { path: "/media", route: MediaRoutes },
 ]
 
 apiRoutes.forEach(route => router.use(route.path, route.route));

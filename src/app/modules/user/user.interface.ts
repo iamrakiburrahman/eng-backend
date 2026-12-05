@@ -76,6 +76,10 @@ export type IUser = {
     starLevel?: number;
     pendingLevelReveal?: boolean;
     isSearchable?: boolean;
+    consentStories?: boolean;
+    consentHighlights?: boolean;
+    consentedAt?: Date | null;
+    consentedBy?: Types.ObjectId | null;
 }
 
 export type UserModal = {

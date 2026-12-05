@@ -227,6 +227,23 @@ const userSchema = new Schema<IUser, UserModal>(
       type: Boolean,
       default: true,
     },
+    consentStories: {
+      type: Boolean,
+      default: false,
+    },
+    consentHighlights: {
+      type: Boolean,
+      default: false,
+    },
+    consentedAt: {
+      type: Date,
+      default: null,
+    },
+    consentedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
   },
   {
     timestamps: true,
