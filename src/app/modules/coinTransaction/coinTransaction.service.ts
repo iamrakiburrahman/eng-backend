@@ -11,6 +11,23 @@ import {
   getStarProgressInfo,
 } from "../starRating/starRating.service";
 
+const OPPONENT_COLORS = [
+  "#1F6F78",
+  "#8E2C3A",
+  "#2F5BD3",
+  "#2E8B57",
+  "#7C4DDB",
+  "#C99A37",
+];
+
+const pickTeamColor = (seed: string): string => {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return OPPONENT_COLORS[hash % OPPONENT_COLORS.length];
+};
+
 const getMyCoinHistoryFromDB = async (
   userId: string,
   query: Record<string, any>
@@ -53,54 +70,84 @@ const getMyCoinHistoryFromDB = async (
     }
   }
 
-  const [transactions, total, userDoc] = await Promise.all([
-    CoinTransaction.find(filter)
-      .select("_id title type amount balanceBefore balanceAfter category description match createdAt")
-      .populate({
-        path: "match",
-        select: "homeTeam awayTeam matchDate venueName matchType",
-        populate: [
-          { path: "homeTeam", select: "teamName shortName teamLogo" },
-          { path: "awayTeam", select: "teamName shortName teamLogo" },
-        ],
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    CoinTransaction.countDocuments(filter),
-    User.findById(userId).select("selectTeam").lean(),
-  ]);
+  const now = new Date();
+  const periodEnd = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)
+  );
+  const periodStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29, 0, 0, 0, 0)
+  );
 
-  const userTeamId = userDoc?.selectTeam ? (userDoc.selectTeam._id || userDoc.selectTeam).toString() : "";
+  const [transactions, total, userDoc, starCfg, periodTransactions] =
+    await Promise.all([
+      CoinTransaction.find(filter)
+        .select(
+          "_id title type amount balanceBefore balanceAfter category description match createdAt"
+        )
+        .populate({
+          path: "match",
+          select: "homeTeam awayTeam matchDate venueName matchType",
+          populate: [
+            { path: "homeTeam", select: "teamName shortName teamLogo" },
+            { path: "awayTeam", select: "teamName shortName teamLogo" },
+          ],
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      CoinTransaction.countDocuments(filter),
+      User.findById(userId)
+        .select("engCoine starLevel selectTeam")
+        .populate("selectTeam", "teamName shortName teamLogo")
+        .lean(),
+      StarRatingConfig.findOne().lean(),
+      CoinTransaction.find({
+        user: new mongoose.Types.ObjectId(userId),
+        createdAt: { $gte: periodStart, $lte: periodEnd },
+      })
+        .select("type amount category createdAt")
+        .lean(),
+    ]);
+
+  const userTeamObj: any = userDoc?.selectTeam || null;
+  const userTeamId = userTeamObj?._id
+    ? userTeamObj._id.toString()
+    : userTeamObj
+      ? userTeamObj.toString()
+      : "";
 
   const enrichedData = transactions.map((tx: any) => {
+    let playerTeam: any = null;
     let opponentTeam: any = null;
     let fixture: string | null = null;
+    let matchObj: any = null;
 
     if (tx.match && typeof tx.match === "object") {
       const home = tx.match.homeTeam;
       const away = tx.match.awayTeam;
-      const homeName = home?.teamName || home?.shortName || "Home Team";
-      const awayName = away?.teamName || away?.shortName || "Away Team";
-      fixture = `${homeName} vs ${awayName}`;
 
-      const homeId = home?._id ? home._id.toString() : (home?.toString() || "");
-      const awayId = away?._id ? away._id.toString() : (away?.toString() || "");
+      const homeId = home?._id ? home._id.toString() : home?.toString() || "";
+      const awayId = away?._id ? away._id.toString() : away?.toString() || "";
 
       if (userTeamId) {
         if (userTeamId === homeId) {
+          playerTeam = home;
           opponentTeam = away;
         } else if (userTeamId === awayId) {
+          playerTeam = away;
           opponentTeam = home;
         }
       }
       if (!opponentTeam) {
+        playerTeam = home || userTeamObj || null;
         opponentTeam = away || home || null;
       }
 
-      // If description doesn't already indicate the opponent, dynamically append it
-      const oppName = opponentTeam?.teamName || opponentTeam?.shortName;
+      const oppName =
+        opponentTeam?.teamName || opponentTeam?.shortName || "Opponent";
+      fixture = `vs ${oppName}`;
+
       if (
         oppName &&
         tx.description &&
@@ -109,10 +156,64 @@ const getMyCoinHistoryFromDB = async (
       ) {
         tx.description = `${tx.description} vs ${oppName}`;
       }
+
+      const oppShort =
+        opponentTeam?.shortName ||
+        oppName
+          .split(" ")
+          .map((w: string) => w[0])
+          .join("")
+          .slice(0, 2)
+          .toUpperCase();
+
+      const teamName =
+        playerTeam?.teamName ||
+        userTeamObj?.teamName ||
+        playerTeam?.shortName ||
+        "Team";
+      const teamShort =
+        playerTeam?.shortName ||
+        userTeamObj?.shortName ||
+        teamName
+          .split(" ")
+          .map((w: string) => w[0])
+          .join("")
+          .slice(0, 2)
+          .toUpperCase();
+
+      matchObj = {
+        _id: tx.match._id,
+        matchDate: tx.match.matchDate,
+        team: playerTeam || userTeamObj
+          ? {
+              _id: playerTeam?._id || userTeamObj?._id || null,
+              name: teamName,
+              shortName: teamShort,
+            }
+          : null,
+        opponent: opponentTeam
+          ? {
+              _id: opponentTeam._id,
+              name: oppName,
+              shortName: oppShort,
+              color: pickTeamColor(String(opponentTeam._id || oppName)),
+              logo: opponentTeam.teamLogo || null,
+            }
+          : null,
+      };
     }
 
     return {
-      ...tx,
+      _id: tx._id,
+      type: tx.type,
+      amount: tx.amount,
+      balanceBefore: tx.balanceBefore,
+      balanceAfter: tx.balanceAfter,
+      category: String(tx.category || "").toLowerCase(),
+      title: tx.title,
+      description: tx.description,
+      fixture,
+      match: matchObj,
       opponentTeam: opponentTeam
         ? {
             _id: opponentTeam._id,
@@ -121,13 +222,141 @@ const getMyCoinHistoryFromDB = async (
             teamLogo: opponentTeam.teamLogo,
           }
         : null,
-      fixture,
+      createdAt: tx.createdAt,
     };
   });
+
+  // Compute 30-day summary & dailyTotals
+  let monthEarned = 0;
+  let monthSpent = 0;
+  const bucketTotals: Record<string, number> = {
+    awards: 0,
+    clean_sheet: 0,
+    match_rating: 0,
+    appearance: 0,
+    goals: 0,
+    assists: 0,
+  };
+  const dailyTotals: Record<string, number> = {};
+
+  for (const ptx of periodTransactions as any[]) {
+    const amt = Number(ptx.amount) || 0;
+    const isCredit = ptx.type === "CREDIT";
+    if (isCredit) {
+      monthEarned += amt;
+      const b = mapCategoryToBucket(ptx.category);
+      if (b === "awards") bucketTotals.awards += amt;
+      else if (b === "cleanSheets") bucketTotals.clean_sheet += amt;
+      else if (b === "matchRating") bucketTotals.match_rating += amt;
+      else if (b === "appearances") bucketTotals.appearance += amt;
+      else if (b === "goals") bucketTotals.goals += amt;
+      else if (b === "assists") bucketTotals.assists += amt;
+    } else {
+      monthSpent += amt;
+    }
+
+    const dk = new Date(ptx.createdAt).toISOString().slice(0, 10);
+    dailyTotals[dk] = (dailyTotals[dk] || 0) + (isCredit ? amt : -amt);
+  }
+
+  // Ensure any date on current page is also present in dailyTotals
+  for (const tx of enrichedData) {
+    const dk = new Date(tx.createdAt).toISOString().slice(0, 10);
+    if (dailyTotals[dk] === undefined) {
+      dailyTotals[dk] = 0;
+    }
+  }
+
+  const monthBreakdown = [
+    {
+      category: "awards",
+      label: "Awards",
+      amount: bucketTotals.awards,
+      color: "#7C4DDB",
+    },
+    {
+      category: "clean_sheet",
+      label: "Clean sheets",
+      amount: bucketTotals.clean_sheet,
+      color: "#2E8B57",
+    },
+    {
+      category: "match_rating",
+      label: "Match rating",
+      amount: bucketTotals.match_rating,
+      color: "#D4A537",
+    },
+    {
+      category: "appearance",
+      label: "Appearances",
+      amount: bucketTotals.appearance,
+      color: "#2F5BD3",
+    },
+  ];
+  if (bucketTotals.goals > 0) {
+    monthBreakdown.push({
+      category: "goals",
+      label: "Goals",
+      amount: bucketTotals.goals,
+      color: "#1A1A1D",
+    });
+  }
+  if (bucketTotals.assists > 0) {
+    monthBreakdown.push({
+      category: "assists",
+      label: "Assists",
+      amount: bucketTotals.assists,
+      color: "#E3B341",
+    });
+  }
+
+  const currentBalance = Number(userDoc?.engCoine) || 0;
+  const thresholds = starCfg || DEFAULT_STAR_THRESHOLDS;
+  const starInfo = getStarProgressInfo(currentBalance, thresholds);
+
+  const tierMins: Record<number, number> = {
+    1: 0,
+    2: thresholds.twoStarMin,
+    3: thresholds.threeStarMin,
+    4: thresholds.fourStarMin,
+    5: thresholds.fiveStarMin,
+  };
+  const currentMin = tierMins[starInfo.starLevel] ?? 0;
+  const nextStarLevel = starInfo.starLevel < 5 ? starInfo.starLevel + 1 : null;
+  const nextMin = nextStarLevel ? tierMins[nextStarLevel] : null;
+  const pointsToNext =
+    nextMin !== null ? Math.max(0, nextMin - currentBalance) : 0;
+  const progress =
+    nextMin !== null && nextMin > currentMin
+      ? Number(
+          Math.min(
+            1,
+            Math.max(0, (currentBalance - currentMin) / (nextMin - currentMin))
+          ).toFixed(3)
+        )
+      : 1;
 
   const totalPage = Math.ceil(total / limit) || 1;
 
   return {
+    summary: {
+      currentBalance,
+      periodStart: periodStart.toISOString(),
+      periodEnd: periodEnd.toISOString(),
+      month: now.toISOString().slice(0, 7),
+      monthEarned,
+      monthSpent,
+      monthBreakdown,
+      dailyTotals,
+    },
+    tier: {
+      current: `${starInfo.starLevel}-STAR`,
+      currentMin,
+      next: nextStarLevel ? `${nextStarLevel}-STAR` : null,
+      nextMin,
+      pointsToNext,
+      progress,
+    },
     meta: {
       page,
       limit,
@@ -182,7 +411,7 @@ const adminAdjustCoinsInDB = async (
 };
 
 const mapCategoryToBucket = (category: string): string => {
-  switch (category) {
+  switch (String(category || "").toUpperCase()) {
     case COIN_TRANSACTION_CATEGORY.CLEAN_SHEET:
       return "cleanSheets";
     case COIN_TRANSACTION_CATEGORY.MATCH_RATING:

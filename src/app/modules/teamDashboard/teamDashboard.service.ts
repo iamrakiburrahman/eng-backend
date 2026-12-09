@@ -8,6 +8,7 @@ import { ManagerTeam } from "../managerTeam/managerTeam.model";
 import { USER_ROLES } from "../../../enums/user";
 import { Subscription } from "../subscription/subscription.model";
 import { TeamSubscription } from "../teamSubscription/teamSubscription.model";
+import { MatchEvaluation } from "../refereeRating/refereeRating.model";
 
 const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
   const teamObjectId = new mongoose.Types.ObjectId(teamId);
@@ -140,8 +141,15 @@ const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
     team: teamObjectId,
   }).populate("player", "firstName lastName jerseyNumber");
 
-  // TEAM INFO
-  const [team, subDoc, subscriberCount] = await Promise.all([
+  // TEAM INFO + CLUB CONDUCT + ALL-TIME CLUB STATS
+  const [
+    team,
+    subDoc,
+    subscriberCount,
+    allFinishedMatches,
+    clubEvaluations,
+    clubCardCounts,
+  ] = await Promise.all([
     Team.findById(teamObjectId).select(
       "teamName shortName teamLogo city country stadiumName coin marketValue ageGroup teamType",
     ),
@@ -149,7 +157,104 @@ const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
       ? TeamSubscription.findOne({ user: userId, team: teamObjectId }).lean()
       : null,
     TeamSubscription.countDocuments({ team: teamObjectId, isBellActive: true }),
+    Match.find({
+      $or: [{ homeTeam: teamObjectId }, { awayTeam: teamObjectId }],
+      status: "finished",
+    })
+      .select("homeTeam awayTeam homeScore awayScore matchDate")
+      .lean(),
+    MatchEvaluation.find({
+      $or: [{ homeTeam: teamObjectId }, { awayTeam: teamObjectId }],
+    })
+      .populate("match", "matchDate")
+      .lean(),
+    MatchResult.aggregate([
+      {
+        $match: {
+          team: teamObjectId,
+          eventType: { $in: ["yellow_card", "sin_bin", "red_card"] },
+        },
+      },
+      { $group: { _id: "$eventType", count: { $sum: 1 } } },
+    ]),
   ]);
+
+  let totalWon = 0;
+  let totalDrawn = 0;
+  let totalLost = 0;
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+  let clubCleanSheets = 0;
+
+  for (const m of allFinishedMatches as any[]) {
+    const isHome = String(m.homeTeam) === String(teamObjectId);
+    const gf = isHome ? Number(m.homeScore) || 0 : Number(m.awayScore) || 0;
+    const ga = isHome ? Number(m.awayScore) || 0 : Number(m.homeScore) || 0;
+    goalsFor += gf;
+    goalsAgainst += ga;
+    if (ga === 0) clubCleanSheets++;
+    if (gf > ga) totalWon++;
+    else if (gf < ga) totalLost++;
+    else totalDrawn++;
+  }
+
+  const cardMap: Record<string, number> = {};
+  (clubCardCounts || []).forEach((c: any) => {
+    cardMap[c._id] = c.count;
+  });
+
+  const evalScores: Array<{ matchId: string; date: Date; score: number }> = [];
+  for (const ev of clubEvaluations as any[]) {
+    const isHome = String(ev.homeTeam) === String(teamObjectId);
+    const score = isHome ? ev.homeTeamRating : ev.awayTeamRating;
+    if (typeof score === "number" && score > 0) {
+      evalScores.push({
+        matchId: String(ev.match?._id || ev.match),
+        date: new Date(ev.match?.matchDate || ev.createdAt),
+        score,
+      });
+    }
+  }
+  evalScores.sort((a, b) => a.date.getTime() - b.date.getTime());
+  const conductNumeric = evalScores.map((s) => s.score);
+  const conductScore =
+    conductNumeric.length > 0
+      ? Number(
+          (
+            conductNumeric.reduce((a, b) => a + b, 0) / conductNumeric.length
+          ).toFixed(1)
+        )
+      : null;
+
+  const conduct = {
+    score: conductScore,
+    matchesRated: conductNumeric.length,
+    highestScore: conductNumeric.length > 0 ? Math.max(...conductNumeric) : null,
+    lowestScore: conductNumeric.length > 0 ? Math.min(...conductNumeric) : null,
+    last5Scores: evalScores.slice(-5).map((s) => ({
+      matchId: s.matchId,
+      date: s.date,
+      score: s.score,
+      color: s.score >= 9 ? "green" : s.score >= 7 ? "grey" : "red",
+    })),
+  };
+
+  const totalMatchesAll = allFinishedMatches.length;
+  const clubStats = {
+    played: totalMatchesAll,
+    won: totalWon,
+    drawn: totalDrawn,
+    lost: totalLost,
+    goalsFor,
+    goalsAgainst,
+    goalDifference: goalsFor - goalsAgainst,
+    cleanSheets: clubCleanSheets,
+    winRate:
+      totalMatchesAll > 0 ? Math.round((totalWon / totalMatchesAll) * 100) : 0,
+    yellowCards: cardMap.yellow_card || 0,
+    sinBins: cardMap.sin_bin || 0,
+    redCards: cardMap.red_card || 0,
+  };
 
   const teamForm = {
     title: "Team Form",
@@ -179,6 +284,9 @@ const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
     matchResults,
     isSubscribed: !!subDoc?.isBellActive,
     subscriberCount,
+    conductScore,
+    conduct,
+    clubStats,
   };
 };
 

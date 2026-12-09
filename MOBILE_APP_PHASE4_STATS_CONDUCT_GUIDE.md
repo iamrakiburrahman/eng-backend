@@ -230,3 +230,43 @@ All endpoints require `Authorization: Bearer <accessToken>` (Members-only).
 - **Table:** Render `table`. Highlight row where `isYourClub === true` with `"Your club"` badge.
 - **Trend Arrow:** `trend` is `"up"`, `"same"`, or `"down"` compared with last week's average.
 - **Expanded Row:** On tap, show `expanded.highestScore`, `expanded.lowestScore`, `expanded.matchesRated`, and `expanded.last5Scores` pills (`green` at 9–10, `grey` at 7–8, `red` at 6 or below).
+
+---
+
+## 4. Single Club Dashboard (Conduct Score & Club Stats)
+
+### Endpoint
+- **Method:** `GET`
+- **Endpoint:** `/api/v1/team-dashboard/:teamId`
+- **Auth:** Required
+
+### New Fields Added to `data`:
+```json
+{
+  "conductScore": 9.4,
+  "conduct": {
+    "score": 9.4,
+    "matchesRated": 5,
+    "highestScore": 10,
+    "lowestScore": 8,
+    "last5Scores": [
+      { "matchId": "6a9...", "date": "2026-09-12T08:00:00.000Z", "score": 10, "color": "green" }
+    ]
+  },
+  "clubStats": {
+    "played": 12,
+    "won": 8,
+    "drawn": 2,
+    "lost": 2,
+    "goalsFor": 28,
+    "goalsAgainst": 11,
+    "goalDifference": 17,
+    "cleanSheets": 5,
+    "winRate": 67,
+    "yellowCards": 4,
+    "sinBins": 1,
+    "redCards": 0
+  }
+}
+```
+Use `conductScore` / `conduct` and `clubStats` directly on the Club Profile / Team Dashboard screen.

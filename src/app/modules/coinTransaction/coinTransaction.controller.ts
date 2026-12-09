@@ -15,9 +15,13 @@ const getMyCoinHistory = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: StatusCodes.OK,
     success: true,
-    message: "Coin transaction history retrieved successfully",
-    data: result.data,
+    message: "Coin history retrieved successfully",
     pagination: result.meta,
+    data: {
+      summary: result.summary,
+      tier: result.tier,
+      transactions: result.data,
+    },
   });
 });
 
