@@ -566,6 +566,7 @@ const getLeagueSummaryFromDB = async (query?: Record<string, any>): Promise<any>
     const matchesInLeague = await Match.find({
       league: { $in: matchedLeagueIds },
       status: { $ne: "cancelled" },
+      matchType: { $ne: "friendly" },
     }).select("_id");
     const matchIds = matchesInLeague.map((m) => m._id);
 
@@ -917,6 +918,7 @@ const getEnrichedPlayersWithStats = async (query?: Record<string, any>) => {
       Match.find({
         league: { $in: matchedLeagueIds },
         status: { $ne: "cancelled" },
+        matchType: { $ne: "friendly" },
       })
         .select("_id homeTeam awayTeam matchDate")
         .lean(),
@@ -926,10 +928,14 @@ const getEnrichedPlayersWithStats = async (query?: Record<string, any>) => {
 
     const leagueTeamIds = leagueTeamLinks.map((lt) => lt.team).filter(Boolean);
     const directTeamIds = directTeams.map((t) => t._id).filter(Boolean);
-    const matchTeamIds = matchesInLeague.flatMap((m) => [m.homeTeam, m.awayTeam]).filter(Boolean);
+    const registeredTeamIds = [...leagueTeamIds, ...directTeamIds];
+    const matchTeamIds =
+      registeredTeamIds.length === 0
+        ? matchesInLeague.flatMap((m) => [m.homeTeam, m.awayTeam]).filter(Boolean)
+        : [];
 
     teamIdsInLeague = [
-      ...new Set([...leagueTeamIds, ...directTeamIds, ...matchTeamIds].map((id) => id.toString())),
+      ...new Set([...registeredTeamIds, ...matchTeamIds].map((id) => id.toString())),
     ].map((id) => new mongoose.Types.ObjectId(id));
 
     if (!teamIdsInLeague.length) {

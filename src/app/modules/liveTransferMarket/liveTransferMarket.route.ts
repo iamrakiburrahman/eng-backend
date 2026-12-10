@@ -7,26 +7,33 @@ import { LiveTransferMarketValidation } from './liveTransferMarket.validation';
 
 const router = express.Router();
 
-// 1. Join Live Transfer Market (Player / Parent / Admin)
+// 1. Join Live Transfer Market (Player / Parent / Coach-Manager / Admin)
 router.post(
   '/join',
-  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.MANAGER, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
   validateRequest(LiveTransferMarketValidation.joinMarketZodSchema),
   LiveTransferMarketController.joinMarket
 );
 
-// 2. Leave Live Transfer Market (Player / Parent / Admin)
+// 2. Leave Live Transfer Market (Player / Parent / Coach-Manager / Admin)
 router.post(
   '/leave',
-  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.MANAGER, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
   LiveTransferMarketController.leaveMarket
 );
 
-// 3. Get My Listing Status (Player / Parent)
+// 3. Get My Listing Status (Player / Parent / Coach-Manager)
 router.get(
   '/my-listing',
-  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  auth(USER_ROLES.PLAYER, USER_ROLES.UNASSIGNED, USER_ROLES.OTHER_CLUBS, USER_ROLES.MANAGER, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
   LiveTransferMarketController.getMyListing
+);
+
+// 3B. Coach/Manager: Get My Team Players with Live Market Status
+router.get(
+  '/my-team-players',
+  auth(USER_ROLES.MANAGER, USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  LiveTransferMarketController.getMyTeamPlayersForMarket
 );
 
 // 4. Browse Active Players on Live Transfer Market (Manager / Admin / Super Admin / Player)

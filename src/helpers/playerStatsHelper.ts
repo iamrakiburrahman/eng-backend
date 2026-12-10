@@ -308,10 +308,14 @@ export const getBatchPlayerStatsSummary = async (
     MatchResult.aggregate([
       {
         $match: {
-          ...(options?.matchFilter || {}),
-          $or: [
-            { player: { $in: objectIds } },
-            { "eventMeta.assist": { $in: objectIds } },
+          $and: [
+            ...(options?.matchFilter ? [options.matchFilter] : []),
+            {
+              $or: [
+                { player: { $in: objectIds } },
+                { "eventMeta.assist": { $in: objectIds } },
+              ],
+            },
           ],
         },
       },
@@ -386,10 +390,14 @@ export const getBatchPlayerStatsSummary = async (
     MatchResult.aggregate([
       {
         $match: {
-          ...(options?.matchFilter || {}),
-          $or: [
-            { player: { $in: objectIds } },
-            { "eventMeta.assist": { $in: objectIds } },
+          $and: [
+            ...(options?.matchFilter ? [options.matchFilter] : []),
+            {
+              $or: [
+                { player: { $in: objectIds } },
+                { "eventMeta.assist": { $in: objectIds } },
+              ],
+            },
           ],
         },
       },

@@ -53,6 +53,21 @@ const getMyListing = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getMyTeamPlayersForMarket = catchAsync(async (req: Request, res: Response) => {
+  const user = req.user as any;
+  const result = await LiveTransferMarketService.getMyTeamPlayersForMarketFromDB(
+    user._id || user.id,
+    req.query
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Team players for transfer market retrieved',
+    data: result,
+  });
+});
+
 const getLiveMarketPlayers = catchAsync(async (req: Request, res: Response) => {
   const user = req.user as any;
   const result = await LiveTransferMarketService.getLiveMarketPlayersFromDB(
@@ -178,6 +193,7 @@ export const LiveTransferMarketController = {
   joinMarket,
   leaveMarket,
   getMyListing,
+  getMyTeamPlayersForMarket,
   getLiveMarketPlayers,
   requestLiveTransfer,
   respondByPlayer,

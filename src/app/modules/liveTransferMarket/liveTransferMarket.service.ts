@@ -24,6 +24,48 @@ const resolveTargetPlayerId = async (
     ? new mongoose.Types.ObjectId(userStrId)
     : null;
 
+  if (userRole === USER_ROLES.MANAGER) {
+    if (!requestedPlayerId) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'playerId is required when a coach/manager manages a transfer market listing.'
+      );
+    }
+
+    const managerTeams = await ManagerTeam.find({
+      $or: [
+        { manager: userStrId },
+        ...(userObjId ? [{ manager: userObjId }] : []),
+      ],
+    })
+      .select('team')
+      .lean();
+
+    const ownedTeamIds = new Set(
+      managerTeams.map((mt: any) => String(mt.team))
+    );
+
+    const targetPlayer = await User.findById(requestedPlayerId)
+      .select('_id selectTeam')
+      .lean();
+
+    if (!targetPlayer) {
+      throw new ApiError(StatusCodes.NOT_FOUND, 'Player not found');
+    }
+
+    if (
+      !targetPlayer.selectTeam ||
+      !ownedTeamIds.has(String(targetPlayer.selectTeam))
+    ) {
+      throw new ApiError(
+        StatusCodes.FORBIDDEN,
+        'Coaches can only add or manage their own team players on the Live Transfer Market.'
+      );
+    }
+
+    return targetPlayer._id.toString();
+  }
+
   if (requestedPlayerId) {
     if (userRole === USER_ROLES.ADMIN || userRole === USER_ROLES.SUPER_ADMIN) {
       return requestedPlayerId;
@@ -258,6 +300,73 @@ const getMyListingFromDB = async (userId: string, userRole: string, playerId?: s
     listing: listing || null,
     incomingOffersCount,
   };
+};
+
+  // 3B. COACH / MANAGER: GET MY TEAM PLAYERS WITH LIVE MARKET STATUS
+const getMyTeamPlayersForMarketFromDB = async (
+  managerId: string,
+  query: Record<string, any>
+) => {
+  const managerObjId = mongoose.Types.ObjectId.isValid(managerId)
+    ? new mongoose.Types.ObjectId(managerId)
+    : null;
+
+  const managerTeams = await ManagerTeam.find({
+    $or: [
+      { manager: managerId },
+      ...(managerObjId ? [{ manager: managerObjId }] : []),
+    ],
+  })
+    .select('team')
+    .lean();
+
+  const teamIds = managerTeams.map((mt: any) => mt.team).filter(Boolean);
+  if (teamIds.length === 0) {
+    return [];
+  }
+
+  const playerFilter: Record<string, any> = {
+    selectTeam: { $in: teamIds },
+    status: 'APPROVED',
+    role: { $in: [USER_ROLES.PLAYER, USER_ROLES.OTHER_CLUBS, USER_ROLES.TOURNAMENT_PLAYER] },
+  };
+
+  const searchStr = String(query.searchTerm || query.search || '').trim();
+  if (searchStr) {
+    const regex = new RegExp(searchStr, 'i');
+    playerFilter.$or = [
+      { firstName: regex },
+      { lastName: regex },
+      { userName: regex },
+    ];
+  }
+
+  const players = await User.find(playerFilter)
+    .select(
+      '_id firstName lastName userName profile position jerseyNumber ageGroup selectTeam engCoine marketValue starLevel isLiveTransferListed liveTransferListingId'
+    )
+    .populate('selectTeam', 'teamName shortName teamLogo')
+    .sort({ firstName: 1, lastName: 1 })
+    .lean();
+
+  const activeListings = await LiveTransferMarket.find({
+    player: { $in: players.map((p: any) => p._id) },
+    status: { $in: ['ACTIVE', 'PENDING_TRANSFER'] },
+  })
+    .select('_id player status preferredPositions notes listedAt')
+    .lean();
+
+  const listingByPlayer = new Map<string, any>();
+  activeListings.forEach((l: any) => listingByPlayer.set(String(l.player), l));
+
+  return players.map((p: any) => {
+    const listing = listingByPlayer.get(String(p._id)) || null;
+    return {
+      ...p,
+      isListedOnMarket: Boolean(listing),
+      listing,
+    };
+  });
 };
 
 // 4. BROWSE PLAYERS ON LIVE TRANSFER MARKET (MANAGERS / ADMINS)
@@ -967,6 +1076,7 @@ export const LiveTransferMarketService = {
   joinMarketToDB,
   leaveMarketToDB,
   getMyListingFromDB,
+  getMyTeamPlayersForMarketFromDB,
   getLiveMarketPlayersFromDB,
   requestLiveTransferToDB,
   respondByPlayerToDB,
