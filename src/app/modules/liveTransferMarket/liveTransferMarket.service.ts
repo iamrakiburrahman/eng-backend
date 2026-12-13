@@ -429,8 +429,24 @@ const getLiveMarketPlayersFromDB = async (
     LiveTransferMarket.countDocuments(matchFilter),
   ]);
 
-  // Filter out any where player did not match playerMatch
-  const filteredListings = listings.filter((l) => l.player !== null);
+  const pe = await PlayerEconomy.findOne().lean();
+  const conversionRate = pe?.conversionRate ?? 10;
+
+  // Filter out any where player did not match playerMatch and attach explicit transferCost (actual coins)
+  const filteredListings = listings
+    .filter((l) => l.player !== null)
+    .map((l: any) => {
+      const obj = l.toObject ? l.toObject() : { ...l };
+      const p = obj.player || {};
+      const transferCost =
+        p.engCoine !== undefined && p.engCoine !== null
+          ? p.engCoine
+          : Math.round((p.marketValue || 0) / conversionRate);
+      return {
+        ...obj,
+        transferCost,
+      };
+    });
 
   return {
     meta: {

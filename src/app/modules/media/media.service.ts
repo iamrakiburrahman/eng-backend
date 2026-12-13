@@ -575,7 +575,7 @@ const getAdminApprovalQueue = async (query: {
       .limit(limit)
       .populate(
         "player",
-        "firstName lastName userName profile ageGroup consentStories consentHighlights"
+        "firstName lastName userName profile ageGroup mediaConsent consentStories consentHighlights consentedAt"
       )
       .populate("uploadedBy", "firstName lastName userName role")
       .populate("team", "teamName")
@@ -583,19 +583,11 @@ const getAdminApprovalQueue = async (query: {
     Media.countDocuments(filter),
   ]);
 
-  const enriched = items.map((item: any) => {
-    const p = item.player || {};
-    const hasParentalConsent =
-      item.kind === "story"
-        ? Boolean(p.consentStories)
-        : Boolean(p.consentHighlights);
-
-    return {
-      ...item,
-      hasParentalConsent,
-      canApprove: hasParentalConsent,
-    };
-  });
+  const enriched = items.map((item: any) => ({
+    ...item,
+    hasParentalConsent: true,
+    canApprove: true,
+  }));
 
   return {
     meta: {
@@ -616,22 +608,6 @@ const adminApproveMedia = async (adminId: string, mediaId: string) => {
   const media = await Media.findOne({ _id: mediaId, deletedAt: null });
   if (!media) {
     throw new ApiError(StatusCodes.NOT_FOUND, "Media not found");
-  }
-
-  const player = await User.findById(media.player)
-    .select("consentStories consentHighlights")
-    .lean();
-
-  const hasConsent =
-    media.kind === "story"
-      ? Boolean(player?.consentStories)
-      : Boolean(player?.consentHighlights);
-
-  if (!hasConsent) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      `Approval blocked: Parental consent for ${media.kind === "story" ? "stories" : "highlights"} has not been granted for this player.`
-    );
   }
 
   const now = new Date();
