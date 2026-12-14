@@ -24,7 +24,6 @@ router.post(
 
 router.post(
     '/refresh-token',
-    authLimiter,
     AuthController.newAccessToken
 );
 

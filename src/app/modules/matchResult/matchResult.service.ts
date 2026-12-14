@@ -367,6 +367,14 @@ const createMatchResultToDB = async (payload: any) => {
           subMessage = `${playerName} maintained a clean sheet.`;
         }
 
+        const notificationPayload = {
+          playerId: player ? String(player) : "",
+          matchId: String(match),
+          eventType,
+          minute: String(resolvedMinute),
+          period: matchData.period || "first_half",
+        };
+
         await NotificationQueueHelper.notifyTeamSubscribers(
           String(resolvedTeam),
           subTitle,
@@ -374,14 +382,28 @@ const createMatchResultToDB = async (payload: any) => {
           "PLAYER_ACTION",
           String(match),
           "Match",
-          {
-            playerId: player ? String(player) : "",
-            matchId: String(match),
-            eventType,
-            minute: String(resolvedMinute),
-            period: matchData.period || "first_half",
-          }
+          notificationPayload
         );
+
+        // Also notify opposition team subscribers for every goal in the match
+        if (eventType === "goal") {
+          const homeId = matchData.homeTeam ? String(matchData.homeTeam) : "";
+          const awayId = matchData.awayTeam ? String(matchData.awayTeam) : "";
+          const oppositionTeamId =
+            homeId === String(resolvedTeam) ? awayId : homeId;
+
+          if (oppositionTeamId && oppositionTeamId !== String(resolvedTeam)) {
+            await NotificationQueueHelper.notifyTeamSubscribers(
+              oppositionTeamId,
+              subTitle,
+              subMessage,
+              "PLAYER_ACTION",
+              String(match),
+              "Match",
+              notificationPayload
+            );
+          }
+        }
       } catch (subErr) {
         console.error("Failed to queue team subscriber notification:", subErr);
       }
