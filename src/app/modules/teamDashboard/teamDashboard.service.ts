@@ -39,7 +39,7 @@ const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
     ],
   })
     .select(
-      "_id firstName lastName userName profile position ageGroup dateOfBirth selectTeam status emergencyEmail emergencyPhone role jerseyNumber",
+      "_id firstName lastName userName profile position ageGroup dateOfBirth selectTeam status emergencyEmail emergencyPhone role jerseyNumber isLiveTransferListed",
     )
     .lean();
 
@@ -57,6 +57,7 @@ const getTeamDashboardFromDB = async (teamId: string, userId?: string) => {
     dateOfBirth: p.dateOfBirth || null,
     status: p.status || "APPROVED",
     jerseyNumber: p.jerseyNumber,
+    isLiveTransferListed: Boolean(p.isLiveTransferListed),
   }));
 
   const totalPlayers = players.length;

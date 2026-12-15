@@ -12,6 +12,32 @@ router.get(
   TrophyRoomController.getTrophyTypes
 );
 
+// Admin: Manage Trophy / Award Types (Create, Update, Delete)
+router.post(
+  "/admin/types",
+  auth(...ROLE_GROUPS.ADMINS),
+  TrophyRoomController.createTrophyType
+);
+
+router.patch(
+  "/admin/types/:typeId",
+  auth(...ROLE_GROUPS.ADMINS),
+  TrophyRoomController.updateTrophyType
+);
+
+router.delete(
+  "/admin/types/:typeId",
+  auth(...ROLE_GROUPS.ADMINS),
+  TrophyRoomController.deleteTrophyType
+);
+
+// Admin: List recent trophy awards (for 24h undo)
+router.get(
+  "/admin/awards",
+  auth(...ROLE_GROUPS.ADMINS),
+  TrophyRoomController.getRecentAwardsAdmin
+);
+
 // Player Trophy Room (self or another member's profile)
 router.get(
   "/my-trophies",

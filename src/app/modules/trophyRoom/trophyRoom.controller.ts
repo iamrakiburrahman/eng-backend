@@ -4,8 +4,9 @@ import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
 import { TrophyRoomService } from "./trophyRoom.service";
 
-const getTrophyTypes = catchAsync(async (_req: Request, res: Response) => {
-  const result = TrophyRoomService.getTrophyTypes();
+const getTrophyTypes = catchAsync(async (req: Request, res: Response) => {
+  const includeInactive = req.query.includeInactive === "true";
+  const result = await TrophyRoomService.getTrophyTypes(includeInactive);
 
   sendResponse(res, {
     success: true,
@@ -14,6 +15,60 @@ const getTrophyTypes = catchAsync(async (_req: Request, res: Response) => {
     data: result,
   });
 });
+
+const createTrophyType = catchAsync(async (req: Request, res: Response) => {
+  const result = await TrophyRoomService.createTrophyType(req.body);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.CREATED,
+    message: "Award type created successfully",
+    data: result,
+  });
+});
+
+const updateTrophyType = catchAsync(async (req: Request, res: Response) => {
+  const result = await TrophyRoomService.updateTrophyType(
+    req.params.typeId as string,
+    req.body
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "Award type updated successfully",
+    data: result,
+  });
+});
+
+const deleteTrophyType = catchAsync(async (req: Request, res: Response) => {
+  const result = await TrophyRoomService.deleteTrophyType(
+    req.params.typeId as string
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "Award type removed successfully",
+    data: result,
+  });
+});
+
+const getRecentAwardsAdmin = catchAsync(
+  async (req: Request, res: Response) => {
+    const result = await TrophyRoomService.getRecentAwardsAdmin(
+      req.query as any
+    );
+
+    sendResponse(res, {
+      success: true,
+      statusCode: StatusCodes.OK,
+      message: "Recent trophy awards retrieved successfully",
+      pagination: result.meta,
+      data: result.items,
+    });
+  }
+);
 
 const getMyTrophies = catchAsync(async (req: Request, res: Response) => {
   const playerId =
@@ -103,10 +158,14 @@ const autoAwardLeagueTrophies = catchAsync(
 
 export const TrophyRoomController = {
   getTrophyTypes,
+  createTrophyType,
+  updateTrophyType,
+  deleteTrophyType,
   getMyTrophies,
   getEngPass,
   adminVerifyPass,
   adminAwardTrophy,
   undoTrophyAward,
   autoAwardLeagueTrophies,
+  getRecentAwardsAdmin,
 };

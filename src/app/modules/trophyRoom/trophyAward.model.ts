@@ -1,12 +1,6 @@
 import { Schema, model, Types } from "mongoose";
 
-export type TrophyKey =
-  | "league"
-  | "tournament"
-  | "medal"
-  | "star"
-  | "boot"
-  | "glove";
+export type TrophyKey = string;
 
 export type TrophySource = "admin_scan" | "stats";
 
@@ -114,8 +108,9 @@ const trophyAwardSchema = new Schema<ITrophyAward>(
     },
     trophyKey: {
       type: String,
-      enum: ["league", "tournament", "medal", "star", "boot", "glove"],
       required: true,
+      trim: true,
+      lowercase: true,
       index: true,
     },
     event: {

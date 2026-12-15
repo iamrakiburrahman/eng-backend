@@ -24,6 +24,7 @@ import {
   TROPHY_META_MAP,
   TROPHY_TYPES_META,
 } from "./trophyAward.model";
+import { TrophyType, ensureDefaultTrophyTypes } from "./trophyType.model";
 
 const QR_WINDOW_MS = 30_000; // 30 seconds rotating window
 const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -53,9 +54,125 @@ const formatPlayerName = (u: any): string =>
   u?.userName ||
   "Player";
 
-// ─── 1. Trophy Types Metadata ────────────────────────────────────────────────
-const getTrophyTypes = () => {
-  return TROPHY_TYPES_META;
+// ─── 1. Trophy Types Metadata (Dynamic from DB, seeded with 6 defaults) ─────
+const getTrophyTypes = async (includeInactive = false) => {
+  await ensureDefaultTrophyTypes();
+  const filter = includeInactive ? {} : { isActive: true };
+  return TrophyType.find(filter).sort({ order: 1, createdAt: 1 }).lean();
+};
+
+const createTrophyType = async (payload: {
+  key?: string;
+  name: string;
+  metal?: "gold" | "silver";
+  category?: "title" | "award";
+  iconKey?: "league" | "tournament" | "medal" | "star" | "boot" | "glove";
+  howEarned?: string;
+  autoAwardable?: boolean;
+  defaultCoins?: number;
+}) => {
+  await ensureDefaultTrophyTypes();
+
+  if (!payload.name?.trim()) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Award name is required");
+  }
+
+  const rawKey = (payload.key || payload.name)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+  if (!rawKey) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Valid award key is required");
+  }
+
+  const existing = await TrophyType.findOne({ key: rawKey }).lean();
+  if (existing) {
+    throw new ApiError(
+      StatusCodes.CONFLICT,
+      `An award with key "${rawKey}" already exists`
+    );
+  }
+
+  const maxOrderDoc = await TrophyType.findOne().sort({ order: -1 }).lean();
+  const nextOrder = maxOrderDoc ? (maxOrderDoc.order || 0) + 1 : 0;
+
+  return TrophyType.create({
+    key: rawKey,
+    name: payload.name.trim(),
+    metal: payload.metal === "silver" ? "silver" : "gold",
+    category: payload.category === "title" ? "title" : "award",
+    iconKey: payload.iconKey || "star",
+    howEarned: payload.howEarned?.trim() || "Awarded by an admin",
+    autoAwardable: Boolean(payload.autoAwardable),
+    defaultCoins:
+      typeof payload.defaultCoins === "number" && payload.defaultCoins >= 0
+        ? payload.defaultCoins
+        : 25000,
+    isActive: true,
+    order: nextOrder,
+  });
+};
+
+const updateTrophyType = async (
+  typeId: string,
+  payload: Partial<{
+    name: string;
+    metal: "gold" | "silver";
+    category: "title" | "award";
+    iconKey: "league" | "tournament" | "medal" | "star" | "boot" | "glove";
+    howEarned: string;
+    autoAwardable: boolean;
+    defaultCoins: number;
+    isActive: boolean;
+    order: number;
+  }>
+) => {
+  if (!Types.ObjectId.isValid(typeId)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid trophy type ID");
+  }
+
+  const doc = await TrophyType.findById(typeId);
+  if (!doc) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "Trophy type not found");
+  }
+
+  if (payload.name !== undefined) doc.name = payload.name.trim();
+  if (payload.metal !== undefined) doc.metal = payload.metal;
+  if (payload.category !== undefined) doc.category = payload.category;
+  if (payload.iconKey !== undefined) doc.iconKey = payload.iconKey;
+  if (payload.howEarned !== undefined) doc.howEarned = payload.howEarned.trim();
+  if (payload.autoAwardable !== undefined)
+    doc.autoAwardable = Boolean(payload.autoAwardable);
+  if (payload.defaultCoins !== undefined)
+    doc.defaultCoins = Math.max(0, Number(payload.defaultCoins) || 0);
+  if (payload.isActive !== undefined) doc.isActive = Boolean(payload.isActive);
+  if (payload.order !== undefined) doc.order = Number(payload.order) || 0;
+
+  await doc.save();
+  return doc;
+};
+
+const deleteTrophyType = async (typeId: string) => {
+  if (!Types.ObjectId.isValid(typeId)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid trophy type ID");
+  }
+
+  const doc = await TrophyType.findById(typeId);
+  if (!doc) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "Trophy type not found");
+  }
+
+  const hasAwards = await TrophyAward.exists({ trophyKey: doc.key });
+  if (hasAwards) {
+    doc.isActive = false;
+    await doc.save();
+    return { deactivated: true, deleted: false, key: doc.key };
+  }
+
+  await TrophyType.deleteOne({ _id: doc._id });
+  return { deactivated: false, deleted: true, key: doc.key };
 };
 
 // ─── 2. Dynamic 30s ENG Pass QR Token ────────────────────────────────────────
@@ -336,7 +453,10 @@ const adminAwardTrophy = async (
     source?: "admin_scan" | "stats";
   }
 ) => {
-  const meta = TROPHY_META_MAP[payload.trophyKey];
+  await ensureDefaultTrophyTypes();
+  const normalizedKey = String(payload.trophyKey || "").trim().toLowerCase();
+  const dbType = await TrophyType.findOne({ key: normalizedKey }).lean();
+  const meta = dbType || TROPHY_META_MAP[normalizedKey];
   if (!meta) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid trophyKey");
   }
@@ -524,12 +644,16 @@ const undoTrophyAward = async (
   award.revokeReason = reason;
   await award.save();
 
+  const typeDoc = await TrophyType.findOne({ key: award.trophyKey }).lean();
+  const trophyDisplayName =
+    typeDoc?.name || TROPHY_META_MAP[award.trophyKey]?.name || award.trophyKey;
+
   if (award.coins > 0) {
     await recordCoinTransaction({
       userId: award.player,
       amount: -Math.abs(award.coins),
       category: COIN_TRANSACTION_CATEGORY.TOURNAMENT_PRIZE,
-      title: `Trophy Reversed: ${TROPHY_META_MAP[award.trophyKey]?.name || award.trophyKey}`,
+      title: `Trophy Reversed: ${trophyDisplayName}`,
       description: reason,
       referenceId: `undo:${award._id}`,
       createdBy: adminId,
@@ -563,31 +687,38 @@ const getPlayerTrophyRoom = async (playerId: string) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid playerId");
   }
 
-  const awards = await TrophyAward.find({
-    player: playerId,
-    revokedAt: null,
-  })
-    .sort({ awardedAt: -1 })
-    .lean();
+  const [allTypes, awards] = await Promise.all([
+    getTrophyTypes(false),
+    TrophyAward.find({
+      player: playerId,
+      revokedAt: null,
+    })
+      .sort({ awardedAt: -1 })
+      .lean(),
+  ]);
 
-  const grouped: Record<TrophyKey, any[]> = {
-    league: [],
-    tournament: [],
-    medal: [],
-    star: [],
-    boot: [],
-    glove: [],
-  };
+  const typeMetaMap = new Map<string, any>();
+  allTypes.forEach((t: any) => typeMetaMap.set(t.key, t));
+  TROPHY_TYPES_META.forEach((t) => {
+    if (!typeMetaMap.has(t.key)) {
+      typeMetaMap.set(t.key, { ...t, iconKey: t.key });
+    }
+  });
+
+  const grouped: Record<string, any[]> = {};
+  for (const t of allTypes) {
+    grouped[t.key] = [];
+  }
 
   let titlesCount = 0;
   let awardsCount = 0;
 
   for (const a of awards) {
-    const key = a.trophyKey as TrophyKey;
-    if (!grouped[key]) continue;
+    const key = String(a.trophyKey).toLowerCase();
+    if (!grouped[key]) grouped[key] = [];
 
-    const meta = TROPHY_META_MAP[key];
-    if (meta.category === "title") titlesCount++;
+    const meta = typeMetaMap.get(key);
+    if (meta?.category === "title") titlesCount++;
     else awardsCount++;
 
     grouped[key].push({
@@ -602,13 +733,14 @@ const getPlayerTrophyRoom = async (playerId: string) => {
     });
   }
 
-  const trophies = TROPHY_TYPES_META.map((meta) => {
+  const trophies = Array.from(typeMetaMap.values()).map((meta: any) => {
     const wins = grouped[meta.key] || [];
     return {
       key: meta.key,
       name: meta.name,
       metal: meta.metal,
       category: meta.category,
+      iconKey: meta.iconKey || meta.key || "star",
       howEarned: meta.howEarned,
       unlocked: wins.length > 0,
       count: wins.length,
@@ -627,6 +759,7 @@ const getPlayerTrophyRoom = async (playerId: string) => {
       key: t.key,
       name: t.name,
       metal: t.metal,
+      iconKey: t.iconKey,
       unlocked: t.unlocked,
       count: t.count,
     })),
@@ -734,12 +867,47 @@ const autoAwardLeagueTrophies = async (
   return results;
 };
 
+// ─── 9. Admin: List Recent Awards (for 24h Undo in Dashboard) ─────────────────
+const getRecentAwardsAdmin = async (query: { page?: string; limit?: string }) => {
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+  const skip = (page - 1) * limit;
+
+  const [awards, total] = await Promise.all([
+    TrophyAward.find({})
+      .sort({ awardedAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate("player", "firstName lastName userName profile")
+      .populate("awardedBy", "firstName lastName userName")
+      .lean(),
+    TrophyAward.countDocuments(),
+  ]);
+
+  const nowMs = Date.now();
+  const items = awards.map((a: any) => ({
+    ...a,
+    canUndo:
+      !a.revokedAt &&
+      nowMs - new Date(a.awardedAt).getTime() <= UNDO_WINDOW_MS,
+  }));
+
+  return {
+    meta: { page, limit, total, totalPage: Math.ceil(total / limit) },
+    items,
+  };
+};
+
 export const TrophyRoomService = {
   getTrophyTypes,
+  createTrophyType,
+  updateTrophyType,
+  deleteTrophyType,
   generateEngPass,
   adminVerifyPass,
   adminAwardTrophy,
   undoTrophyAward,
   getPlayerTrophyRoom,
   autoAwardLeagueTrophies,
+  getRecentAwardsAdmin,
 };
