@@ -1,7 +1,7 @@
 import express from 'express';
 import { ROLE_GROUPS, USER_ROLES } from '../../../enums/user';
 import auth from '../../middlewares/auth';
-import { authLimiter, trackingLimiter } from '../../middlewares/rateLimiter';
+import { trackingLimiter } from '../../middlewares/rateLimiter';
 import { TournamentController } from './tournament.controller';
 
 const router = express.Router();
