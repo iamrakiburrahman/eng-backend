@@ -6,6 +6,7 @@ import { Match } from "../match/match.model";
 import { MatchResult } from "../matchResult/matchResult.model";
 import { MatchPlayerSelection } from "../matchPlayerSelection/matchPlayerSelection.model";
 import { CoinTransaction } from "../coinTransaction/coinTransaction.model";
+import { getPlayerStatsSummary } from "../../../helpers/playerStatsHelper";
 import "../league/league.model";
 import "../team/team.model";
 
@@ -403,6 +404,30 @@ export const getPlayerStatsOverview = async (
   const winRate =
     totalMatches > 0 ? Math.round((won / totalMatches) * 100) : 0;
 
+  // When viewing all seasons, keep totals synced with global getPlayerStatsSummary (includes manual PlayerStats)
+  let syncedRecord = {
+    matches: totalMatches,
+    goals: totalGoals,
+    assists: totalAssists,
+    cleanSheets: totalCleanSheets,
+    playerOfTheDay: totalPotd,
+    winRate,
+  };
+
+  if (selectedSeason.toLowerCase() === "all") {
+    const globalSummary = await getPlayerStatsSummary(playerId).catch(() => null);
+    if (globalSummary) {
+      syncedRecord = {
+        matches: Math.max(totalMatches, globalSummary.matchesPlayed || 0),
+        goals: Math.max(totalGoals, globalSummary.goals || 0),
+        assists: Math.max(totalAssists, globalSummary.assists || 0),
+        cleanSheets: Math.max(totalCleanSheets, globalSummary.cleanSheets || 0),
+        playerOfTheDay: Math.max(totalPotd, globalSummary.playerOfTheDay || 0),
+        winRate,
+      };
+    }
+  }
+
   const teamsPlayed = Array.from(opponentMap.values()).sort(
     (a, b) => b.played - a.played
   );
@@ -453,14 +478,7 @@ export const getPlayerStatsOverview = async (
         series: goalsAssistsSeries,
       },
     },
-    engRecord: {
-      matches: totalMatches,
-      goals: totalGoals,
-      assists: totalAssists,
-      cleanSheets: totalCleanSheets,
-      playerOfTheDay: totalPotd,
-      winRate,
-    },
+    engRecord: syncedRecord,
     discipline: {
       yellowCards,
       sinBins,

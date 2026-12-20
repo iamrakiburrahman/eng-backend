@@ -14,6 +14,16 @@ const getScoreColor = (score: number): "green" | "grey" | "red" => {
   return "red";
 };
 
+const isValidAgeGroup = (val: string): boolean => /^u\d+$/i.test(val.trim());
+
+const sortAgeGroupsNumerically = (groups: string[]): string[] => {
+  return [...groups].sort((a, b) => {
+    const numA = parseInt(a.replace(/\D+/g, ""), 10) || 0;
+    const numB = parseInt(b.replace(/\D+/g, ""), 10) || 0;
+    return numA - numB;
+  });
+};
+
 export const getTeamConductTable = async (
   viewerId: string | undefined,
   query: {
@@ -44,8 +54,8 @@ export const getTeamConductTable = async (
   for (const ev of evaluations as any[]) {
     const mDate = ev.match?.matchDate || ev.createdAt;
     if (mDate) seasonSet.add(getSeasonLabelFromDate(new Date(mDate)));
-    if (ev.match?.ageGroup) {
-      ageGroupSet.add(String(ev.match.ageGroup).toLowerCase());
+    if (ev.match?.ageGroup && isValidAgeGroup(String(ev.match.ageGroup))) {
+      ageGroupSet.add(String(ev.match.ageGroup).trim().toLowerCase());
     }
   }
 
@@ -133,7 +143,9 @@ export const getTeamConductTable = async (
   const teamLookup = new Map<string, any>();
   teams.forEach((t: any) => {
     teamLookup.set(String(t._id), t);
-    if (t.ageGroup) ageGroupSet.add(String(t.ageGroup).toLowerCase());
+    if (t.ageGroup && isValidAgeGroup(String(t.ageGroup))) {
+      ageGroupSet.add(String(t.ageGroup).trim().toLowerCase());
+    }
   });
 
   const rows: any[] = [];
@@ -227,7 +239,7 @@ export const getTeamConductTable = async (
     selectedSeason,
     seasons,
     selectedAgeGroup: ageGroupFilter,
-    ageGroups: ["all", ...Array.from(ageGroupSet).sort()],
+    ageGroups: ["all", ...sortAgeGroupsNumerically(Array.from(ageGroupSet))],
     minMatchesForPodium: minMatches,
     podium,
     table: rankedTable,
