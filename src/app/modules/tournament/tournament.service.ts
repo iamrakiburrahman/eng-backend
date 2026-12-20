@@ -322,12 +322,38 @@ const redeemTournamentRewardInDB = async (
     }
   }
 
-  // Target player defaults to authenticated user if playerId is not explicitly provided
-  const finalPlayerId = targetPlayerId || userId;
+  // Resolve target player: never credit a parent account directly
+  let finalPlayerId = targetPlayerId;
+
+  if (!finalPlayerId) {
+    const children = await User.find({ parentId: userId })
+      .select("_id")
+      .lean();
+    if (children.length === 1) {
+      finalPlayerId = String(children[0]._id);
+    } else if (children.length > 1) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        "Please select which child player to redeem this reward for.",
+      );
+    } else {
+      finalPlayerId = userId;
+    }
+  }
+
   if (!finalPlayerId) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
-      "Player ID or User ID is required for reward redemption",
+      "Player ID is required for reward redemption",
+    );
+  }
+
+  // Prevent crediting a parent-only account instead of a player profile
+  const isParentAccount = await User.exists({ parentId: finalPlayerId });
+  if (isParentAccount) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "Points must be redeemed to a player profile, not a parent account.",
     );
   }
 
@@ -357,6 +383,13 @@ const redeemTournamentRewardInDB = async (
   const now = new Date();
   const startDate = new Date(tournament.startDate);
   const endDate = new Date(tournament.endDate);
+  if (
+    endDate.getUTCHours() === 0 &&
+    endDate.getUTCMinutes() === 0 &&
+    endDate.getUTCSeconds() === 0
+  ) {
+    endDate.setUTCHours(23, 59, 59, 999);
+  }
 
   if (now < startDate) {
     throw new ApiError(
@@ -419,13 +452,14 @@ const redeemTournamentRewardInDB = async (
     );
   }
 
-  // 2. Player must have an active subscription package
+  // 2. Player (or linked parent) must have an active subscription package
+  const subOwnerIds = [user._id, ...(user.parentId ? [user.parentId] : [])];
   const activeSubscription = await Subscription.findOne({
-    user: user._id,
+    user: { $in: subOwnerIds },
     status: "active",
   });
 
-  if (!activeSubscription) {
+  if (!activeSubscription && !user.isSubscribed) {
     throw new ApiError(
       StatusCodes.FORBIDDEN,
       "Player must have an active subscription package to redeem tournament prize rewards!",
