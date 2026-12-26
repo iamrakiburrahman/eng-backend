@@ -443,8 +443,9 @@ const adminVerifyPass = async (payload: {
 const adminAwardTrophy = async (
   adminId: string,
   payload: {
-    eventId: string;
+    eventId?: string;
     eventModel?: "Event" | "Tournament" | "League";
+    eventName?: string;
     trophyKey: TrophyKey;
     coins?: number;
     season?: string;
@@ -461,7 +462,17 @@ const adminAwardTrophy = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid trophyKey");
   }
 
-  const eventCtx = await resolveEventContext(payload.eventId, payload.eventModel);
+  const hasEventId = Boolean(payload.eventId && Types.ObjectId.isValid(payload.eventId));
+  const eventCtx = hasEventId
+    ? await resolveEventContext(payload.eventId!, payload.eventModel)
+    : {
+        eventId: new Types.ObjectId(),
+        eventModel: "General" as const,
+        eventName: String(payload.eventName || "").trim() || meta.name,
+        season: payload.season || getCurrentSeasonLabel(),
+        allowedTeamIds: [] as string[],
+        allowedAgeGroups: [] as string[],
+      };
   const season = payload.season || eventCtx.season;
   const coinsToAward =
     typeof payload.coins === "number" && payload.coins >= 0
@@ -507,28 +518,30 @@ const adminAwardTrophy = async (
       continue;
     }
 
-    const eligibility = verifyPlayerEligibleForEvent(player, eventCtx);
-    if (!eligibility.eligible) {
-      skipped.push({
-        playerId,
-        reason: eligibility.reason || "Not eligible for event",
-      });
-      continue;
-    }
+    if (hasEventId) {
+      const eligibility = verifyPlayerEligibleForEvent(player, eventCtx);
+      if (!eligibility.eligible) {
+        skipped.push({
+          playerId,
+          reason: eligibility.reason || "Not eligible for event",
+        });
+        continue;
+      }
 
-    const existing = await TrophyAward.findOne({
-      player: player._id,
-      trophyKey: payload.trophyKey,
-      event: eventCtx.eventId,
-      revokedAt: null,
-    }).lean();
+      const existing = await TrophyAward.findOne({
+        player: player._id,
+        trophyKey: payload.trophyKey,
+        event: eventCtx.eventId,
+        revokedAt: null,
+      }).lean();
 
-    if (existing) {
-      skipped.push({
-        playerId,
-        reason: "Already awarded this trophy for this event",
-      });
-      continue;
+      if (existing) {
+        skipped.push({
+          playerId,
+          reason: "Already awarded this trophy for this event",
+        });
+        continue;
+      }
     }
 
     const team = player.selectTeam as any;

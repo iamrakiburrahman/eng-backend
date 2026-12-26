@@ -5,6 +5,7 @@ import { User } from "../user/user.model";
 import { Match } from "../match/match.model";
 import { MatchResult } from "../matchResult/matchResult.model";
 import { MatchPlayerSelection } from "../matchPlayerSelection/matchPlayerSelection.model";
+import { MatchEvaluation } from "../refereeRating/refereeRating.model";
 import { CoinTransaction } from "../coinTransaction/coinTransaction.model";
 import { getPlayerStatsSummary } from "../../../helpers/playerStatsHelper";
 import "../league/league.model";
@@ -33,7 +34,8 @@ export const getSeasonDateRange = (
 
 export const getPlayerStatsOverview = async (
   playerId: string,
-  seasonQuery?: string
+  seasonQuery?: string,
+  scopeQuery?: string
 ) => {
   if (!Types.ObjectId.isValid(playerId)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid playerId");
@@ -54,8 +56,8 @@ export const getPlayerStatsOverview = async (
   const playerTeam = player.selectTeam as any;
   const defaultTeamId = playerTeam?._id ? String(playerTeam._id) : "";
 
-  // Find all match IDs where the player was selected, had a match event, or has a matchReview
-  const [selections, resultDocs, reviewedMatches, matchCoinTxs] =
+  // Find all match IDs where the player was selected, had a match event, assisted, or earned POTD/review
+  const [selections, resultDocs, reviewedMatches, matchCoinTxs, evalMotmMatches, matchMotmMatches] =
     await Promise.all([
       MatchPlayerSelection.find({
         $or: [
@@ -66,8 +68,10 @@ export const getPlayerStatsOverview = async (
       })
         .select("match team")
         .lean(),
-      MatchResult.find({ player: playerObjId })
-        .select("match team eventType eventMeta createdAt")
+      MatchResult.find({
+        $or: [{ player: playerObjId }, { "eventMeta.assist": playerObjId }],
+      })
+        .select("player match team eventType eventMeta createdAt")
         .lean(),
       Match.find({ "matchReview.player": playerObjId })
         .select("_id")
@@ -78,6 +82,12 @@ export const getPlayerStatsOverview = async (
       })
         .select("match amount createdAt")
         .lean(),
+      MatchEvaluation.find({ manOfTheMatch: playerObjId })
+        .select("match")
+        .lean(),
+      Match.find({ manOfTheMatch: playerObjId })
+        .select("_id")
+        .lean(),
     ]);
 
   const matchTeamMap = new Map<string, string>();
@@ -85,16 +95,26 @@ export const getPlayerStatsOverview = async (
     if (s.match && s.team) matchTeamMap.set(String(s.match), String(s.team));
   });
   resultDocs.forEach((r: any) => {
-    if (r.match && r.team && !matchTeamMap.has(String(r.match))) {
+    if (r.match && r.team && String(r.player) === playerId && !matchTeamMap.has(String(r.match))) {
       matchTeamMap.set(String(r.match), String(r.team));
     }
   });
+
+  const potdMatchIds = new Set<string>([
+    ...evalMotmMatches.map((e: any) => String(e.match)).filter(Boolean),
+    ...matchMotmMatches.map((m: any) => String(m._id)).filter(Boolean),
+    ...resultDocs
+      .filter((r: any) => r.eventType === "player_of_the_day" && String(r.player) === playerId)
+      .map((r: any) => String(r.match))
+      .filter(Boolean),
+  ]);
 
   const allMatchIds = new Set<string>([
     ...selections.map((s: any) => String(s.match)).filter(Boolean),
     ...resultDocs.map((r: any) => String(r.match)).filter(Boolean),
     ...reviewedMatches.map((m: any) => String(m._id)),
     ...matchCoinTxs.map((tx: any) => String(tx.match)).filter(Boolean),
+    ...potdMatchIds,
   ]);
 
   const allFinishedMatches = await Match.find({
@@ -117,13 +137,24 @@ export const getPlayerStatsOverview = async (
 
   const selectedSeason = seasonQuery || seasons[0] || "all";
   const range = getSeasonDateRange(selectedSeason);
+  const scope = String(scopeQuery || "overall").toLowerCase() === "league" ? "league" : "overall";
 
-  const seasonMatches = range
+  const seasonMatchesAll = range
     ? allFinishedMatches.filter((m: any) => {
         const d = new Date(m.matchDate);
         return d >= range.start && d <= range.end;
       })
     : allFinishedMatches;
+
+  const isOfficialLeagueMatch = (m: any): boolean =>
+    m.matchType === "league" &&
+    Boolean(m.league) &&
+    String(m.league?._id || m.league) !== "000000000000000000000000";
+
+  const seasonMatches =
+    scope === "league"
+      ? seasonMatchesAll.filter(isOfficialLeagueMatch)
+      : seasonMatchesAll;
 
   // Group match results by matchId
   const resultsByMatch = new Map<string, any[]>();
@@ -187,12 +218,22 @@ export const getPlayerStatsOverview = async (
     let g = 0;
     let a = 0;
     let cs = 0;
-    let potd = 0;
+    const potd = potdMatchIds.has(mid) ? 1 : 0;
     let yc = 0;
     let sb = 0;
     let rc = 0;
 
     for (const ev of events) {
+      const isDirectPlayer = String(ev.player) === playerId;
+      const isAssistProvider =
+        ev.eventType === "goal" && String(ev.eventMeta?.assist) === playerId;
+
+      if (isAssistProvider) {
+        a++;
+      }
+
+      if (!isDirectPlayer) continue;
+
       switch (ev.eventType) {
         case "goal":
           g++;
@@ -204,7 +245,6 @@ export const getPlayerStatsOverview = async (
           cs++;
           break;
         case "player_of_the_day":
-          potd++;
           break;
         case "yellow_card":
           yc++;
@@ -414,7 +454,7 @@ export const getPlayerStatsOverview = async (
     winRate,
   };
 
-  if (selectedSeason.toLowerCase() === "all") {
+  if (scope === "overall" && selectedSeason.toLowerCase() === "all") {
     const globalSummary = await getPlayerStatsSummary(playerId).catch(() => null);
     if (globalSummary) {
       syncedRecord = {
@@ -427,6 +467,75 @@ export const getPlayerStatsOverview = async (
       };
     }
   }
+
+  // Compute separate leagueStats vs overallStats for clear scope separation
+  const computeScopeTotals = (matchesSubset: any[]) => {
+    let mWon = 0;
+    let mGoals = 0;
+    let mAssists = 0;
+    let mCS = 0;
+    let mPotd = 0;
+    let mYC = 0;
+    let mSB = 0;
+    let mRC = 0;
+
+    for (const m of matchesSubset) {
+      const mid = String(m._id);
+      const homeId = m.homeTeam?._id ? String(m.homeTeam._id) : String(m.homeTeam || "");
+      const awayId = m.awayTeam?._id ? String(m.awayTeam._id) : String(m.awayTeam || "");
+      let pTeamId = matchTeamMap.get(mid) || defaultTeamId;
+      if (pTeamId !== homeId && pTeamId !== awayId) pTeamId = homeId;
+      const isHome = pTeamId === homeId;
+      const gf = isHome ? Number(m.homeScore) || 0 : Number(m.awayScore) || 0;
+      const ga = isHome ? Number(m.awayScore) || 0 : Number(m.homeScore) || 0;
+      if (gf > ga) mWon++;
+
+      const evs = resultsByMatch.get(mid) || [];
+      let hasCS = false;
+      const hasPotd = potdMatchIds.has(mid);
+      for (const ev of evs) {
+        const isDirectPlayer = String(ev.player) === playerId;
+        if (ev.eventType === "goal" && String(ev.eventMeta?.assist) === playerId) {
+          mAssists++;
+        }
+        if (!isDirectPlayer) continue;
+
+        if (ev.eventType === "goal") mGoals++;
+        else if (ev.eventType === "assist") mAssists++;
+        else if (ev.eventType === "clean_sheet") hasCS = true;
+        else if (ev.eventType === "yellow_card") mYC++;
+        else if (ev.eventType === "sin_bin") mSB++;
+        else if (ev.eventType === "red_card") mRC++;
+      }
+      if (hasCS) mCS++;
+      if (hasPotd) mPotd++;
+    }
+
+    return {
+      matchesPlayed: matchesSubset.length,
+      goals: mGoals,
+      assists: mAssists,
+      cleanSheets: mCS,
+      playerOfTheDay: mPotd,
+      yellowCards: mYC,
+      sinBins: mSB,
+      redCards: mRC,
+      winRate: matchesSubset.length > 0 ? Math.round((mWon / matchesSubset.length) * 100) : 0,
+    };
+  };
+
+  const leagueStats = computeScopeTotals(seasonMatchesAll.filter(isOfficialLeagueMatch));
+  const overallStats =
+    scope === "overall" && selectedSeason.toLowerCase() === "all"
+      ? {
+          ...computeScopeTotals(seasonMatchesAll),
+          matchesPlayed: syncedRecord.matches,
+          goals: syncedRecord.goals,
+          assists: syncedRecord.assists,
+          cleanSheets: syncedRecord.cleanSheets,
+          playerOfTheDay: syncedRecord.playerOfTheDay,
+        }
+      : computeScopeTotals(seasonMatchesAll);
 
   const teamsPlayed = Array.from(opponentMap.values()).sort(
     (a, b) => b.played - a.played
@@ -448,7 +557,10 @@ export const getPlayerStatsOverview = async (
       starLevel: player.starLevel || 1,
     },
     selectedSeason,
+    scope,
     seasons,
+    leagueStats,
+    overallStats,
     formGuide: {
       last5,
       seasonRecord: {

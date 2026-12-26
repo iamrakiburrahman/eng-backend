@@ -23,6 +23,7 @@ import pick, { USER_SELF_EDITABLE_FIELDS } from "../../../shared/pick";
 import { StarRatingConfig } from "../starRating/starRating.model";
 import { Media } from "../media/media.model";
 import { TrophyRoomService } from "../trophyRoom/trophyRoom.service";
+import { getPlayerStatsOverview } from "../playerStats/playerStatsOverview.service";
 import {
   DEFAULT_STAR_THRESHOLDS,
   getStarProgressInfo,
@@ -678,7 +679,7 @@ const getOtherClubByUserId = async (userId: string) => {
 };
 
 const getPlayerDetailsByUserId = async (userId: string) => {
-  const [result, activeSub, stats, starCfg, liveStoryDoc, trophyRoom] = await Promise.all([
+  const [result, activeSub, stats, overviewData, starCfg, liveStoryDoc, trophyRoom] = await Promise.all([
     User.findById(userId)
       .select("-authentication -password")
       .populate({
@@ -694,6 +695,7 @@ const getPlayerDetailsByUserId = async (userId: string) => {
       .populate("package")
       .lean(),
     getPlayerStatsSummary(userId),
+    getPlayerStatsOverview(userId, "all", "overall").catch(() => null),
     StarRatingConfig.findOne().lean(),
     Media.exists({
       player: userId,
@@ -761,6 +763,28 @@ const getPlayerDetailsByUserId = async (userId: string) => {
       redCards: stats.redCards,
       totalMatches: stats.totalMatches,
       matchesPlayed: stats.matchesPlayed,
+    },
+    leagueStats: overviewData?.leagueStats || {
+      matchesPlayed: 0,
+      goals: 0,
+      assists: 0,
+      cleanSheets: 0,
+      playerOfTheDay: 0,
+      yellowCards: 0,
+      sinBins: 0,
+      redCards: 0,
+      winRate: 0,
+    },
+    overallStats: overviewData?.overallStats || {
+      matchesPlayed: stats.matchesPlayed,
+      goals: stats.goals,
+      assists: stats.assists,
+      cleanSheets: stats.cleanSheets,
+      playerOfTheDay: stats.playerOfTheDay,
+      yellowCards: stats.yellowCards,
+      sinBins: 0,
+      redCards: stats.redCards,
+      winRate: 0,
     },
   };
 };

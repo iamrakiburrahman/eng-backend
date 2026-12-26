@@ -544,7 +544,11 @@ const getPointTable = async (query: Record<string, any> = {}) => {
       Team.find({ league: { $in: leagueIds } }).select(
         "teamName shortName teamLogo ageGroup league",
       ),
-      Match.find({ league: { $in: leagueIds }, status: "finished" }),
+      Match.find({
+        league: { $in: leagueIds },
+        status: "finished",
+        matchType: { $nin: ["friendly", "cup"] },
+      }),
       PointTable.find({ league: { $in: leagueIds } }).populate(
         "team",
         "teamName shortName teamLogo ageGroup",
@@ -664,6 +668,7 @@ const updateSinglePointTable = async (payload: {
   const finishedMatches = await Match.find({
     league,
     status: "finished",
+    matchType: { $nin: ["friendly", "cup"] },
     $or: [{ homeTeam: team }, { awayTeam: team }],
   }).select("_id");
 
@@ -679,8 +684,14 @@ const updateSinglePointTable = async (payload: {
   const win = stats.win !== undefined ? Number(stats.win) : 0;
   const draw = stats.draw !== undefined ? Number(stats.draw) : 0;
   const loss = stats.loss !== undefined ? Number(stats.loss) : 0;
-  const played =
-    stats.played !== undefined ? Number(stats.played) : win + draw + loss;
+  const expectedPlayed = win + draw + loss;
+  if (stats.played !== undefined && Number(stats.played) !== expectedPlayed) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      `Played matches (${stats.played}) must equal win + draw + loss (${expectedPlayed})`
+    );
+  }
+  const played = expectedPlayed;
   const points =
     stats.points !== undefined ? Number(stats.points) : win * 3 + draw;
 

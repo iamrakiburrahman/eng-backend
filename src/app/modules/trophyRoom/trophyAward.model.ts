@@ -82,7 +82,7 @@ export interface ITrophyAward {
   player: Types.ObjectId;
   trophyKey: TrophyKey;
   event: Types.ObjectId;
-  eventModel: "Event" | "Tournament" | "League";
+  eventModel: "Event" | "Tournament" | "League" | "General";
   eventName: string;
   season: string;
   team?: Types.ObjectId | null;
@@ -121,7 +121,7 @@ const trophyAwardSchema = new Schema<ITrophyAward>(
     },
     eventModel: {
       type: String,
-      enum: ["Event", "Tournament", "League"],
+      enum: ["Event", "Tournament", "League", "General"],
       required: true,
     },
     eventName: {

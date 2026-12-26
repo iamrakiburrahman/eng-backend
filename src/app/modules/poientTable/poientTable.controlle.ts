@@ -5,7 +5,11 @@ import sendResponse from '../../../shared/sendResponse';
 import { PointTableService } from './poientTable.service';
 
 const getPointTable = catchAsync(async (req: Request, res: Response) => {
-  const result = await PointTableService.getPointTable(req.query);
+  const query = {
+    ...req.query,
+    ...(req.params.leagueId ? { leagueId: req.params.leagueId } : {}),
+  };
+  const result = await PointTableService.getPointTable(query);
 
   sendResponse(res, {
     success: true,

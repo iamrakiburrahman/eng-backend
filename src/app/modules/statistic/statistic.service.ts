@@ -359,6 +359,9 @@ const fetchLeagueSummaryStatsByTimeframe = async (
     };
     if (matchedLeagueIds.length > 0) {
       periodMatchQuery.league = { $in: matchedLeagueIds };
+      periodMatchQuery.matchType = { $ne: "friendly" };
+    } else {
+      periodMatchQuery.matchType = "league";
     }
     const periodMatches = await Match.find(periodMatchQuery).select("_id").lean();
     const periodMatchIds = periodMatches.map((m) => m._id);
@@ -574,6 +577,14 @@ const getLeagueSummaryFromDB = async (query?: Record<string, any>): Promise<any>
       { league: { $in: matchedLeagueIds } },
       { match: { $in: matchIds } },
     ];
+  } else if (!hasLeagueFilter) {
+    const officialLeagueMatches = await Match.find({
+      status: { $ne: "cancelled" },
+      matchType: "league",
+    })
+      .select("_id")
+      .lean();
+    leagueFilter.match = { $in: officialLeagueMatches.map((m) => m._id) };
   }
 
   // Videos only (Articles excluded per request)
@@ -819,18 +830,37 @@ const getSeasonLeaderboardFromDB = async (season?: string) => {
 const attachRankAndMovement = (
   sortedList: any[],
   baselineCompareFn: (a: any, b: any) => number,
-  limit: number
+  limit: number,
+  page: number = 1,
+  getTieScore?: (p: any) => number
 ) => {
   const baselineList = [...sortedList].sort(baselineCompareFn);
   const prevRankMap = new Map<string, number>();
+  let prevBaselineScore: number | null = null;
+  let prevBaselineRank = 1;
   baselineList.forEach((p, idx) => {
-    prevRankMap.set(p._id.toString(), idx + 1);
+    const score = getTieScore ? getTieScore(p) : idx;
+    if (getTieScore && prevBaselineScore !== null && score === prevBaselineScore) {
+      prevRankMap.set(p._id.toString(), prevBaselineRank);
+    } else {
+      prevBaselineRank = idx + 1;
+      prevRankMap.set(p._id.toString(), prevBaselineRank);
+      prevBaselineScore = score;
+    }
   });
 
-  return sortedList.slice(0, limit).map((player, idx) => {
-    const rank = idx + 1;
-    const previousRank = prevRankMap.get(player._id.toString()) || rank;
-    const rankDelta = previousRank - rank; // > 0 means climbed up (e.g. was 5, now 3 -> delta +2)
+  // Compute standard competition ranks (1, 2, 2, 4) across full sortedList
+  const fullRanked: any[] = [];
+  let lastScore: number | null = null;
+  let currentRank = 1;
+  sortedList.forEach((player, idx) => {
+    const score = getTieScore ? getTieScore(player) : idx;
+    if (!(getTieScore && lastScore !== null && score === lastScore)) {
+      currentRank = idx + 1;
+      lastScore = score;
+    }
+    const previousRank = prevRankMap.get(player._id.toString()) || currentRank;
+    const rankDelta = previousRank - currentRank;
     let rankChange: "up" | "down" | "same" = "same";
     let arrow: "green" | "red" | "neutral" = "neutral";
 
@@ -842,15 +872,19 @@ const attachRankAndMovement = (
       arrow = "red";
     }
 
-    return {
-      rank,
+    fullRanked.push({
+      rank: currentRank,
       previousRank,
       rankChange,
       rankDelta,
       arrow,
       ...player,
-    };
+    });
   });
+
+  const safePage = Math.max(1, page || 1);
+  const start = (safePage - 1) * limit;
+  return fullRanked.slice(start, start + limit);
 };
 
 /**
@@ -1011,12 +1045,14 @@ const getEnrichedPlayersWithStats = async (query?: Record<string, any>) => {
     const [periodMatches, prevPeriodMatches] = await Promise.all([
       Match.find({
         status: { $ne: "cancelled" },
+        matchType: "league",
         matchDate: { $gte: currentRange.start, $lte: currentRange.end },
       })
         .select("_id")
         .lean(),
       Match.find({
         status: { $ne: "cancelled" },
+        matchType: "league",
         matchDate: { $gte: previousRange.start, $lte: previousRange.end },
       })
         .select("_id")
@@ -1048,23 +1084,44 @@ const getEnrichedPlayersWithStats = async (query?: Record<string, any>) => {
     };
   } else {
     const endBefore = previousRange.endBefore || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [prevMatches, recentMatches] = await Promise.all([
+    const [allLeagueMatches, prevMatches, recentMatches, officialLeagues] = await Promise.all([
       Match.find({
         status: { $ne: "cancelled" },
+        matchType: "league",
+      })
+        .select("_id")
+        .lean(),
+      Match.find({
+        status: { $ne: "cancelled" },
+        matchType: "league",
         matchDate: { $lt: endBefore },
       })
         .select("_id")
         .lean(),
       Match.find({
         status: { $ne: "cancelled" },
+        matchType: "league",
         matchDate: { $gte: endBefore },
       })
         .select("_id")
         .lean(),
+      League.find().select("_id").lean(),
     ]);
 
+    const officialLeagueMatchIds = allLeagueMatches.map((m) => m._id);
+    const officialLeagueIds = officialLeagues.map((l) => l._id);
     prevPeriodMatchIds = prevMatches.map((m) => m._id);
     recent7dMatchIds = recentMatches.map((m) => m._id);
+
+    matchFilterOptions = {
+      matchFilter: { match: { $in: officialLeagueMatchIds } },
+      matchEvaluationFilter: { match: { $in: officialLeagueMatchIds } },
+      matchSelectionFilter: { match: { $in: officialLeagueMatchIds } },
+      matchReviewFilter: { _id: { $in: officialLeagueMatchIds } },
+      validMatchFilter: { _id: { $in: officialLeagueMatchIds } },
+      includeManualStats: true,
+      manualStatsLeagueIds: officialLeagueIds,
+    };
 
     prevMatchFilterOptions = {
       matchFilter: { match: { $in: prevPeriodMatchIds } },
@@ -1256,7 +1313,8 @@ const getTopGoalScorersFromDB = async (query?: Record<string, any>) => {
     return (b.marketValue || 0) - (a.marketValue || 0);
   };
 
-  return attachRankAndMovement(sorted, baselineCompareFn, limit);
+  const page = Math.max(1, parseInt(query?.page as string) || 1);
+  return attachRankAndMovement(sorted, baselineCompareFn, limit, page, (p) => p.goals || 0);
 };
 
 // 2. TOP ASSIST PLAYERS (Supports limit=100 for sections, Top 20 for Home, Rank Movement Arrows)
@@ -1285,7 +1343,8 @@ const getTopAssistsFromDB = async (query?: Record<string, any>) => {
     return (b.marketValue || 0) - (a.marketValue || 0);
   };
 
-  return attachRankAndMovement(sorted, baselineCompareFn, limit);
+  const page = Math.max(1, parseInt(query?.page as string) || 1);
+  return attachRankAndMovement(sorted, baselineCompareFn, limit, page, (p) => p.assists || 0);
 };
 
 // 3. TOP CLEAN SHEETS (Goalkeepers Only, Supports limit=100 for sections, Top 20 for Home, Rank Movement Arrows)

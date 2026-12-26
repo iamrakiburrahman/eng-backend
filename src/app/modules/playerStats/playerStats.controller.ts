@@ -52,8 +52,9 @@ const updatePlayerStats = catchAsync(async (req: Request, res: Response) => {
 const getPlayerStatsOverview = catchAsync(async (req: Request, res: Response) => {
   const playerId = req.params.playerId as string;
   const season = req.query.season as string | undefined;
+  const scope = req.query.scope as string | undefined;
 
-  const result = await getOverviewService(playerId, season);
+  const result = await getOverviewService(playerId, season, scope);
 
   sendResponse(res, {
     success: true,
