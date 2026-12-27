@@ -7,13 +7,19 @@ import { AuditLog, AUDIT_ACTION } from "./auditLog.model";
 const isAdminRole = (role?: string): boolean =>
   role === USER_ROLES.ADMIN || role === USER_ROLES.SUPER_ADMIN;
 
+const isAdultStaffRole = (role?: string): boolean =>
+  role === USER_ROLES.REFEREE ||
+  role === USER_ROLES.MANAGER ||
+  role === USER_ROLES.ADMIN ||
+  role === USER_ROLES.SUPER_ADMIN;
+
 const resolvePlayerForConsent = async (
   requester: { id: string; role?: string },
   targetPlayerId?: string
 ) => {
   const playerId = targetPlayerId || requester.id;
   const player = await User.findById(playerId).select(
-    "_id firstName lastName userName parentId consentStories consentHighlights consentedAt consentedBy"
+    "_id firstName lastName userName role parentId consentStories consentHighlights consentedAt consentedBy"
   );
 
   if (!player) {
@@ -44,14 +50,17 @@ const getConsentStatus = async (
     );
   }
 
+  const autoConsented = isAdultStaffRole((player as any).role);
+
   return {
     playerId: player._id,
     playerName:
       `${player.firstName || ""} ${player.lastName || ""}`.trim() ||
       player.userName ||
       "Player",
-    consentStories: Boolean(player.consentStories),
-    consentHighlights: Boolean(player.consentHighlights),
+    consentStories: autoConsented ? true : Boolean(player.consentStories),
+    consentHighlights: autoConsented ? true : Boolean(player.consentHighlights),
+    autoConsented,
     consentedAt: player.consentedAt || null,
     consentedBy: player.consentedBy || null,
   };

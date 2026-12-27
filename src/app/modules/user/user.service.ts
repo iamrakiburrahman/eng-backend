@@ -266,6 +266,20 @@ const getUserProfileFromDB = async (user: JwtPayload) => {
     })(),
     pendingLevelReveal: Boolean(isExistUser.pendingLevelReveal),
     isSearchable: isExistUser.isSearchable !== false,
+    consentStories:
+      isExistUser.role === USER_ROLES.REFEREE ||
+      isExistUser.role === USER_ROLES.MANAGER ||
+      isExistUser.role === USER_ROLES.ADMIN ||
+      isExistUser.role === USER_ROLES.SUPER_ADMIN
+        ? true
+        : Boolean(isExistUser.consentStories),
+    consentHighlights:
+      isExistUser.role === USER_ROLES.REFEREE ||
+      isExistUser.role === USER_ROLES.MANAGER ||
+      isExistUser.role === USER_ROLES.ADMIN ||
+      isExistUser.role === USER_ROLES.SUPER_ADMIN
+        ? true
+        : Boolean(isExistUser.consentHighlights),
     starProgress: await (async () => {
       const cfg = await StarRatingConfig.findOne().lean();
       return getStarProgressInfo(isExistUser.engCoine || 0, cfg || DEFAULT_STAR_THRESHOLDS);
@@ -743,8 +757,20 @@ const getPlayerDetailsByUserId = async (userId: string) => {
       starCfg || DEFAULT_STAR_THRESHOLDS
     ),
     hasLiveStory: Boolean(liveStoryDoc),
-    consentStories: Boolean(result.consentStories),
-    consentHighlights: Boolean(result.consentHighlights),
+    consentStories:
+      result.role === USER_ROLES.REFEREE ||
+      result.role === USER_ROLES.MANAGER ||
+      result.role === USER_ROLES.ADMIN ||
+      result.role === USER_ROLES.SUPER_ADMIN
+        ? true
+        : Boolean(result.consentStories),
+    consentHighlights:
+      result.role === USER_ROLES.REFEREE ||
+      result.role === USER_ROLES.MANAGER ||
+      result.role === USER_ROLES.ADMIN ||
+      result.role === USER_ROLES.SUPER_ADMIN
+        ? true
+        : Boolean(result.consentHighlights),
     trophySummary: trophyRoom
       ? {
           totals: trophyRoom.totals,
