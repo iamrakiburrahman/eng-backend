@@ -29,10 +29,11 @@ export const resolveEffectivePlayerForAction = async (
 
     // If profileId matches authUserId
     if (profileIdStr === authUserId.toString()) {
-      // Check if user is a player
+      // Check if user is a player or coach (MANAGER)
       if (
         authUser.role === USER_ROLES.PLAYER ||
-        authUser.role === USER_ROLES.TOURNAMENT_PLAYER
+        authUser.role === USER_ROLES.TOURNAMENT_PLAYER ||
+        authUser.role === USER_ROLES.MANAGER
       ) {
         return authUser;
       }
@@ -70,6 +71,11 @@ export const resolveEffectivePlayerForAction = async (
   }
 
   // Case 2: No profileId specified in request
+  // Coaches (MANAGER) always participate as themselves when no profileId is provided
+  if (authUser.role === USER_ROLES.MANAGER) {
+    return authUser;
+  }
+
   // Check if authUser has child player profiles (e.g. is a parent)
   const children = await User.find({ parentId: authUser._id });
 
