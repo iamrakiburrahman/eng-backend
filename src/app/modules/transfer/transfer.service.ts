@@ -110,6 +110,7 @@ const createTransferToDB = async (payload: any, userId: string) => {
     toTeam: payload.toTeam,
     requestedBy: userId,
     transferType,
+    transferFee: playerCost,
   });
 
   const playerName = `${player.firstName || ""} ${player.lastName || player.userName || "Player"}`.trim();
@@ -263,10 +264,14 @@ const getAllTransfersFromDB = async (query: Record<string, any>) => {
     .flatMap((t: any) => [t.player?._id, t.requestedBy?._id, t.approvedBy?._id])
     .filter(Boolean);
 
-  // STEP 2: get UserDetails (firstName + lastName)
-  const details = await User.find({
-    _id: { $in: userIds },
-  });
+  // STEP 2: get UserDetails (firstName + lastName) & conversion rate
+  const [details, playerEconomy] = await Promise.all([
+    User.find({
+      _id: { $in: userIds },
+    }),
+    PlayerEconomy.findOne().lean(),
+  ]);
+  const conversionRate = Number(playerEconomy?.conversionRate) || 10;
 
   const getDetails = (id: string) =>
     details.find((d) => d._id.toString() === id?.toString());
@@ -276,6 +281,20 @@ const getAllTransfersFromDB = async (query: Record<string, any>) => {
     const playerD = getDetails(t.player?._id);
     const reqD = getDetails(t.requestedBy?._id);
     const appD = getDetails(t.approvedBy?._id);
+
+    const isFreeOrTrial =
+      t.transferType === "FREE_AGENT" ||
+      !t.fromTeam ||
+      playerD?.role === USER_ROLES.OTHER_CLUBS;
+
+    const transferFee =
+      typeof t.transferFee === "number" && t.transferFee > 0
+        ? t.transferFee
+        : isFreeOrTrial
+          ? 0
+          : playerD?.engCoine !== undefined && playerD?.engCoine !== null
+            ? Number(playerD.engCoine)
+            : Math.round((Number(playerD?.marketValue) || 0) / conversionRate);
 
     return {
       id: t._id,
@@ -303,6 +322,7 @@ const getAllTransfersFromDB = async (query: Record<string, any>) => {
 
       // MAIN DATA
       transferType: t.transferType,
+      transferFee,
       status: t.status,
       rejectReason: t.rejectReason,
 

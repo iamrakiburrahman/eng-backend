@@ -20,6 +20,8 @@ export interface ITransfer {
 
   transferType: 'FREE_AGENT' | 'CLUB_TO_CLUB';
 
+  transferFee?: number;
+
   status: 'PENDING' | 'MANAGER_APPROVED' | 'BOTH_APPROVED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 
   approvedBy?: Types.ObjectId | null;

@@ -561,6 +561,7 @@ const requestLiveTransferToDB = async (userId: string, payload: any) => {
     toTeam,
     requestedBy: userId,
     transferType: 'CLUB_TO_CLUB',
+    transferFee: playerCost,
     isLiveMarket: true,
     liveMarketListing: listing._id,
     status: 'PENDING',
